@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-11-30
+
 ### Added
 - Subaddresses: **New address** on the Receive tab makes one, with an optional label, and
   the address picker above it copies or shows the QR code of any of them. Up to 50 per
@@ -166,7 +168,8 @@ small amount first.
 - `omanero` command line tool and a launcher.
 - Receive tab can show the address as a QR code (`omanero qr` in a terminal).
 
-[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.6.0...HEAD
+[v0.6.0]: https://github.com/sette7blo/omanero/compare/v0.5.8...v0.6.0
 [v0.5.8]: https://github.com/sette7blo/omanero/compare/v0.5.7...v0.5.8
 [v0.5.7]: https://github.com/sette7blo/omanero/compare/v0.5.6...v0.5.7
 [v0.5.6]: https://github.com/sette7blo/omanero/compare/v0.5.5...v0.5.6
