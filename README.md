@@ -55,7 +55,7 @@ Click the Monero icon on the bar.
 | Restore from seed | Enter the 25 words, a restore height (a block number, or a date like `2024-03-15`) and a new password. The wallet then scans from that height, which can take a while for an old wallet. |
 | Unlock | Type the password. The wallet locks itself again after 30 idle minutes (changeable, 0 turns it off). |
 | Send | Enter an address and an amount, press Review, read the address, amount, fee and total, then Send. Nothing leaves the wallet before that last press. **Everything** sends all that is spendable, with the fee taken out of it; money still waiting for confirmations stays behind. A wallet with many small payments may need more than one transaction for it; the review says how many. |
-| Receive | Shows your address with Copy and a QR code. With the code shown, an optional amount goes into it, so a wallet that scans it fills that amount in; **Copy link** copies the same `monero:` link. **New address** makes a subaddress, with a label if you want one. |
+| Receive | Shows your address with Copy and a QR code. An optional amount goes into the QR code and into **Copy link** (a `monero:` link), so a wallet that scans or opens it fills that amount in. **New address** makes a subaddress, with a label if you want one. |
 | History | Recent payments in and out, and which subaddress a payment went to. |
 
 ![Send: an address, an amount, and Review before anything is sent](docs/send.png)

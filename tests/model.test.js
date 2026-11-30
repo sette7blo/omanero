@@ -318,3 +318,10 @@ test("amount in the receive qr code", () => {
   assert.equal(M.parseQr({ address: MAIN, rows: rows }).link, "monero:" + MAIN)
   assert.equal(M.parseQr({ address: MAIN, amount: "1&x=2", rows: rows }).amount, "")
 })
+
+test("payment link for the receive tab", () => {
+  assert.equal(M.paymentLink(MAIN, ""), "monero:" + MAIN)
+  assert.equal(M.paymentLink(MAIN, "0.05"), "monero:" + MAIN + "?tx_amount=0.05")
+  assert.equal(M.paymentLink(MAIN, "1&x=2"), "monero:" + MAIN)
+  assert.equal(M.paymentLink("<b>", "0.05"), "")
+})

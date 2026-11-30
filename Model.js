@@ -457,6 +457,13 @@ function qrAmount(value) {
   return whole + (frac ? "." + frac : "")
 }
 
+// A monero: link for one of the wallet's addresses, with an amount from qrAmount.
+function paymentLink(to, asked) {
+  var a = address(to)
+  if (!a) return ""
+  return "monero:" + a + (asked && AMOUNT_RE.test(asked) ? "?tx_amount=" + asked : "")
+}
+
 function timeAgo(seconds, nowMs) {
   if (!(seconds > 0)) return ""
   var diff = Math.floor(nowMs / 1000) - seconds
@@ -501,7 +508,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncLine: syncLine, level: level, tooltip: tooltip, heroMeta: heroMeta, networkLine: networkLine, walletLabel: walletLabel, heroTitle: heroTitle,
     tabForKey: tabForKey, nextTab: nextTab, walletNameProblem: walletNameProblem,
     passwordProblem: passwordProblem, seedProblem: seedProblem, sendProblem: sendProblem,
-    timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr, qrAmount: qrAmount,
+    timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr, qrAmount: qrAmount, paymentLink: paymentLink,
     parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt
   }
 }

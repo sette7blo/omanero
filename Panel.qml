@@ -60,8 +60,13 @@ Panel {
   readonly property string walletKey: st.network + "/" + st.wallet
   // "" for no amount, null while the typed amount is not valid.
   readonly property var askedAmount: Model.qrAmount(qrAmountField.text)
+  readonly property string receiveLink: askedAmount === null ? "" : Model.paymentLink(receiveAddress, askedAmount)
+  // The last code for the picked address. While a new amount is being drawn it
+  // stays on screen, dimmed, so the card does not jump; it is never shown for
+  // an amount that is not valid.
   readonly property var qr: service && service.qr && service.qr.address === receiveAddress
-    && askedAmount !== null && service.qr.amount === askedAmount ? service.qr : null
+    && askedAmount !== null ? service.qr : null
+  readonly property bool qrCurrent: qr !== null && qr.amount === askedAmount
 
   // loading | missing | seed | settings | setup | locked | wallet
   readonly property string view: {
@@ -113,7 +118,7 @@ Panel {
   }
 
   function loadQrIfShown() {
-    if (root.showQr && !root.qr && root.receiveAddress !== "" && root.askedAmount !== null && root.service)
+    if (root.showQr && !root.qrCurrent && root.receiveAddress !== "" && root.askedAmount !== null && root.service)
       root.service.loadQr(root.receiveAddress, root.askedAmount)
   }
 
@@ -124,6 +129,12 @@ Panel {
   }
 
   onReceiveAddressChanged: loadQrIfShown()
+  // Here rather than in the field's onTextChanged: that handler can run before
+  // askedAmount has caught up with the new text.
+  onAskedAmountChanged: {
+    root.copiedLink = false
+    loadQrIfShown()
+  }
   // Another wallet has its own subaddresses; start again from its main address.
   onWalletKeyChanged: root.receiveIndex = 0
 
@@ -926,6 +937,7 @@ Panel {
             readonly property int moduleSize: size > 0 ? Math.max(3, Math.floor(Style.space(220) / size)) : 0
 
             visible: root.showQr && size > 0
+            opacity: root.qrCurrent ? 1 : 0.25
             width: size * moduleSize
             height: width
             anchors.horizontalCenter: parent.horizontalCenter
@@ -955,6 +967,23 @@ Panel {
             name: root.receivePick ? Model.subaddressName(root.receivePick) : "Your address"
             value: Model.groupedAddress(root.receiveAddress)
           }
+
+          Field {
+            label: "Ask for an amount, optional"
+            GuardedTextField {
+              id: qrAmountField
+              width: parent.width
+              placeholderText: "0.05"
+              foreground: root.foreground
+              accent: root.accent
+            }
+            Note {
+              visible: root.askedAmount !== ""
+              text: root.askedAmount === null
+                ? "Write the amount with a dot for decimals, for example 0.05."
+                : "The QR code and Copy link carry this amount; a wallet that scans or opens them fills it in. The payer can still change it."
+            }
+          }
           RowLayout {
             width: parent.width
             spacing: Style.spacing.lg
@@ -977,36 +1006,16 @@ Panel {
               }
             }
             PanelButton {
-              visible: root.qr !== null && root.qr.amount !== ""
+              visible: root.receiveLink !== "" && root.askedAmount !== ""
               text: root.copiedLink ? "Copied" : "Copy link"
               onClicked: {
-                Util.execArgv(["wl-copy", "--", root.qr.link])
+                Util.execArgv(["wl-copy", "--", root.receiveLink])
                 root.copiedLink = true
               }
             }
             Item { Layout.fillWidth: true }
           }
 
-          Field {
-            label: "Amount in the QR code, optional"
-            visible: root.showQr
-            GuardedTextField {
-              id: qrAmountField
-              width: parent.width
-              placeholderText: "0.05"
-              foreground: root.foreground
-              accent: root.accent
-              onTextChanged: {
-                root.copiedLink = false
-                root.loadQrIfShown()
-              }
-            }
-            Note {
-              text: root.askedAmount === null
-                ? "Write the amount with a dot for decimals, for example 0.05."
-                : "A wallet that scans the code fills in this amount. The payer can still change it."
-            }
-          }
           Note { text: "Share this address to be paid. Incoming money shows up after the next block, about two minutes." }
 
           Note {
