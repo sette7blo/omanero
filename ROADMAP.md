@@ -2,7 +2,8 @@
 
 ## Where we are
 
-v0.6.0 released 2026-11-30 (subaddresses on the Receive tab). Listed on the Omarchy
+v0.7.0 released 2026-11-30 (send everything, an amount on the Receive QR code; v0.6.0 the
+same day added subaddresses). Listed on the Omarchy
 marketplace since 2026-11-19; later versions go through a verify request there.
 Checked on stagenet against a real `monero-wallet-rpc` 0.18.5.4 on 2026-11-15: create,
 sync, lock, unlock, wrong password, restore by date, address checks, review with no funds,
@@ -36,10 +37,9 @@ RAWmakase; nobody ships it yet.
 
 ## Next, in order
 
-1. Send everything (#18) and an amount on the Receive QR code (#19), released together.
-2. Look at the several-wallets views on screen: add, switch and remove in Settings.
-3. Confirm each of the three default mainnet nodes syncs a wallet.
-4. Propose a Tip button to the two plugin managers (omaplug and juancasanueva's
+1. Look at the several-wallets views on screen: add, switch and remove in Settings.
+2. Confirm each of the three default mainnet nodes syncs a wallet.
+3. Propose a Tip button to the two plugin managers (omaplug and juancasanueva's
    plugin-manager): read `funding.monero` from the manifest, open a `monero:` link.
 
 ## Ideas, not scheduled

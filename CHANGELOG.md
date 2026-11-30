@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-11-30
+
 ### Added
 - **Everything** on the Send tab sends all that is spendable to one address, from every
   subaddress, with the fee taken out of it, through the same review screen. The review
@@ -176,7 +178,8 @@ small amount first.
 - `omanero` command line tool and a launcher.
 - Receive tab can show the address as a QR code (`omanero qr` in a terminal).
 
-[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.7.0...HEAD
+[v0.7.0]: https://github.com/sette7blo/omanero/compare/v0.6.0...v0.7.0
 [v0.6.0]: https://github.com/sette7blo/omanero/compare/v0.5.8...v0.6.0
 [v0.5.8]: https://github.com/sette7blo/omanero/compare/v0.5.7...v0.5.8
 [v0.5.7]: https://github.com/sette7blo/omanero/compare/v0.5.6...v0.5.7
