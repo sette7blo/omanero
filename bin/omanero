@@ -1582,7 +1582,7 @@ def appstream_apps(cfg):
     return found
 
 
-def cmd_qr(cfg, wanted=""):
+def cmd_qr(cfg, wanted="", amount=""):
     # The addresses are public and already in meta.json, so this needs neither
     # the wallet service nor the lock.
     address = str((read_json(meta_path(cfg), {}) or {}).get("address") or "")
@@ -1594,10 +1594,13 @@ def cmd_qr(cfg, wanted=""):
         if wanted not in [item["address"] for item in saved_subaddresses(cfg)]:
             raise Fail("That is not one of this wallet's addresses")
         address = wanted
+    # The amount is written plainly (0.05, not 0.0500), the way a send amount is checked.
+    amount = format_xmr(parse_amount(amount)) if str(amount or "").strip() else ""
+    link = "monero:" + address + ("?tx_amount=" + amount if amount else "")
     tool = os.environ.get("OMANERO_QRENCODE") or shutil.which("qrencode") or ""
     try:
         proc = subprocess.run([tool, "--type", "ASCII", "--level", "M", "--margin", "4", "--output", "-"],
-                              input="monero:" + address, capture_output=True, text=True, timeout=10)
+                              input=link, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         raise Fail("qrencode is not installed yet. The plugin installs it on first load.")
     # ASCII output is two characters per module.
@@ -1605,7 +1608,7 @@ def cmd_qr(cfg, wanted=""):
             for line in proc.stdout.splitlines() if line]
     if proc.returncode != 0 or not 21 <= len(rows) <= 185 or any(len(row) != len(rows) for row in rows):
         raise Fail("Could not draw the QR code.")
-    return {"address": address, "rows": rows}
+    return {"address": address, "amount": amount, "link": link, "rows": rows}
 
 
 # ----- Browser extension -------------------------------------------------------
@@ -1780,7 +1783,7 @@ def run(args):
     if command == "send":
         return interactive_send(cfg, args)
     if command == "qr":
-        return cmd_qr(cfg, str(args.address or "").strip())
+        return cmd_qr(cfg, str(args.address or "").strip(), args.amount)
     if command == "plugins":
         return cmd_plugins(cfg)
     data = gather(args)
@@ -1870,7 +1873,7 @@ def print_human(command, result):
         # Black on white whatever the terminal theme, or phones will not read it.
         for row in result["rows"]:
             print("\033[47;30m" + "".join("\u2588\u2588" if cell == "1" else "  " for cell in row) + "\033[0m")
-        print(result["address"])
+        print(result["link"] if result["amount"] else result["address"])
         return
     if command in ("create", "seed"):
         print("Write these 25 words down and keep them offline. Anyone who has them has the money.")
@@ -1911,8 +1914,9 @@ def build_parser():
     relay = sub.add_parser("relay", help=argparse.SUPPRESS)
     relay.add_argument("--id", default="")
     sub.add_parser("history", help="recent transfers")
-    qr = sub.add_parser("qr", help="show the wallet address, or one of its subaddresses, as a QR code")
+    qr = sub.add_parser("qr", help="show the wallet address, or one of its subaddresses, as a QR code, optionally with an amount")
     qr.add_argument("address", nargs="?", default="")
+    qr.add_argument("--amount", default="", help="ask for this many XMR in the code")
     address = sub.add_parser("address", help="list the subaddresses, or make a new one with an optional label")
     address.add_argument("action", nargs="?", choices=["list", "new"], default="list")
     address.add_argument("label", nargs="?", default="")

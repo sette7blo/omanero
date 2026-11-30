@@ -107,7 +107,11 @@ Item {
   function loadHistory() { enqueue("history", ["history"], null) }
   // Addresses and labels go after "--", so one that starts with a dash is not
   // read as an option.
-  function loadQr(address) { enqueue("qr", ["qr", "--", String(address || "")], null) }
+  function loadQr(address, amount) {
+    var args = ["qr"]
+    if (amount) args = args.concat(["--amount", String(amount)])
+    enqueue("qr", args.concat(["--", String(address || "")]), null)
+  }
   function newAddress(label) { enqueue("address", ["address", "new", "--", String(label || "")], null) }
   function loadPlugins() { enqueue("plugins", ["plugins"], null) }
   function dismissRequest() { enqueue("dismiss", ["dismiss"], null) }

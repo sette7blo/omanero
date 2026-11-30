@@ -226,7 +226,8 @@ function parseQr(result) {
   for (var i = 0; i < rows.length; i++) {
     if (typeof rows[i] !== "string" || rows[i].length !== rows.length || !/^[01]+$/.test(rows[i])) return null
   }
-  return { address: to, rows: rows, size: rows.length }
+  var asked = typeof result.amount === "string" && AMOUNT_RE.test(result.amount) ? result.amount : ""
+  return { address: to, amount: asked, link: "monero:" + to + (asked ? "?tx_amount=" + asked : ""), rows: rows, size: rows.length }
 }
 
 // Installed plugins whose manifest names a Monero address for their author.
@@ -444,6 +445,18 @@ function subtractXmr(a, b) {
   return String(whole) + (digits ? "." + digits : "")
 }
 
+// The amount typed for the Receive QR code: "" when none, the amount as the
+// tool writes it (0.05, not 0.050), or null when it is not a valid amount.
+function qrAmount(value) {
+  var v = String(value || "").replace(/\s+/g, "")
+  if (v === "") return ""
+  if (!/^\d{1,9}(\.\d{1,12})?$/.test(v) || !(Number(v) > 0)) return null
+  var parts = v.split(".")
+  var whole = String(Number(parts[0]))
+  var frac = (parts[1] || "").replace(/0+$/, "")
+  return whole + (frac ? "." + frac : "")
+}
+
 function timeAgo(seconds, nowMs) {
   if (!(seconds > 0)) return ""
   var diff = Math.floor(nowMs / 1000) - seconds
@@ -488,7 +501,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncLine: syncLine, level: level, tooltip: tooltip, heroMeta: heroMeta, networkLine: networkLine, walletLabel: walletLabel, heroTitle: heroTitle,
     tabForKey: tabForKey, nextTab: nextTab, walletNameProblem: walletNameProblem,
     passwordProblem: passwordProblem, seedProblem: seedProblem, sendProblem: sendProblem,
-    timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr,
+    timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr, qrAmount: qrAmount,
     parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt
   }
 }

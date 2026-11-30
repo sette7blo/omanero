@@ -22,6 +22,7 @@ Panel {
   property string setupMode: "create"
   property string formError: ""
   property bool copied: false
+  property bool copiedLink: false
   property bool showQr: false
   // 0 is the main address, otherwise the subaddress index shown on Receive.
   property int receiveIndex: 0
@@ -57,7 +58,10 @@ Panel {
   readonly property var receivePick: receiveIndex > 0 ? Model.subaddressAt(st.subaddresses, receiveIndex) : null
   readonly property string receiveAddress: receivePick ? receivePick.address : st.address
   readonly property string walletKey: st.network + "/" + st.wallet
-  readonly property var qr: service && service.qr && service.qr.address === receiveAddress ? service.qr : null
+  // "" for no amount, null while the typed amount is not valid.
+  readonly property var askedAmount: Model.qrAmount(qrAmountField.text)
+  readonly property var qr: service && service.qr && service.qr.address === receiveAddress
+    && askedAmount !== null && service.qr.amount === askedAmount ? service.qr : null
 
   // loading | missing | seed | settings | setup | locked | wallet
   readonly property string view: {
@@ -74,6 +78,7 @@ Panel {
     || newPassField.activeFocus || repeatPassField.activeFocus || unlockField.activeFocus
     || addressField.activeFocus || amountField.activeFocus || nodeField.activeFocus
     || lockField.field.activeFocus || nameField.activeFocus || labelField.activeFocus
+    || qrAmountField.activeFocus
 
   // 0 to 3, stepped by a timer while a command runs.
   property int busyStep: 0
@@ -104,10 +109,12 @@ Panel {
   function pickReceive(index) {
     root.receiveIndex = index
     root.copied = false
+    root.copiedLink = false
   }
 
   function loadQrIfShown() {
-    if (root.showQr && !root.qr && root.receiveAddress !== "" && root.service) root.service.loadQr(root.receiveAddress)
+    if (root.showQr && !root.qr && root.receiveAddress !== "" && root.askedAmount !== null && root.service)
+      root.service.loadQr(root.receiveAddress, root.askedAmount)
   }
 
   function makeAddress() {
@@ -275,6 +282,7 @@ Panel {
         root.copied = false
         root.showQr = false
         labelField.text = ""
+        qrAmountField.text = ""
         root.addingWallet = false
         root.confirmRemove = false
         root.pickingWallet = false
@@ -298,6 +306,7 @@ Panel {
       if (kind === "forget") { root.confirmRemove = false; if (ok) root.showSettings = false }
       if (kind === "relay" && ok) { addressField.text = ""; amountField.text = ""; root.pickedTip = null }
       if (kind === "config" && ok) root.showSettings = false
+      if (kind === "lock") qrAmountField.text = ""
       if (kind === "address" && ok) { labelField.text = ""; root.pickReceive(root.service.madeIndex) }
       // A code asked for while another address was picked draws nothing; ask again.
       if (kind === "qr" && ok) root.loadQrIfShown()
@@ -967,7 +976,36 @@ Panel {
                 root.loadQrIfShown()
               }
             }
+            PanelButton {
+              visible: root.qr !== null && root.qr.amount !== ""
+              text: root.copiedLink ? "Copied" : "Copy link"
+              onClicked: {
+                Util.execArgv(["wl-copy", "--", root.qr.link])
+                root.copiedLink = true
+              }
+            }
             Item { Layout.fillWidth: true }
+          }
+
+          Field {
+            label: "Amount in the QR code, optional"
+            visible: root.showQr
+            GuardedTextField {
+              id: qrAmountField
+              width: parent.width
+              placeholderText: "0.05"
+              foreground: root.foreground
+              accent: root.accent
+              onTextChanged: {
+                root.copiedLink = false
+                root.loadQrIfShown()
+              }
+            }
+            Note {
+              text: root.askedAmount === null
+                ? "Write the amount with a dot for decimals, for example 0.05."
+                : "A wallet that scans the code fills in this amount. The payer can still change it."
+            }
           }
           Note { text: "Share this address to be paid. Incoming money shows up after the next block, about two minutes." }
 

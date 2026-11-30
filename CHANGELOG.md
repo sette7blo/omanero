@@ -11,6 +11,8 @@ project uses [Semantic Versioning](https://semver.org/).
   subaddress, with the fee taken out of it, through the same review screen. The review
   names any money still waiting for confirmations, which stays in the wallet, and says
   when the wallet needs more than one transaction. In a terminal: `omanero send <address> all`.
+- The Receive QR code can carry an amount: a wallet that scans it fills that amount in.
+  **Copy link** copies the same `monero:` link. In a terminal: `omanero qr --amount 0.05`.
 
 ## [v0.6.0] - 2026-11-30
 
