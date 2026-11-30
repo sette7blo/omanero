@@ -283,3 +283,23 @@ test("subaddresses are re-checked and named", () => {
   assert.deepEqual(M.transferRows(transfers, NOW, st.subaddresses).map(r => r.subtitle),
     ["To X tips, 2 hours ago", "To subaddress 7", "just now", "just now"])
 })
+
+test("send everything", () => {
+  assert.equal(M.sendProblem(MAIN, " All ", "mainnet"), "")
+  assert.equal(M.isEverything("all"), true)
+  assert.equal(M.isEverything("0.5"), false)
+  const review = M.parseReview({ id: "ab12", address: MAIN, amount: "1.99997", fee: "0.00003", total: "2", everything: true, transactions: 3 })
+  assert.equal(review.everything, true)
+  assert.equal(review.transactions, 3)
+  assert.equal(M.parseReview({ id: "ab12", address: MAIN, transactions: 99 }).transactions, 20)
+  assert.equal(M.parseReview({ id: "ab12", address: MAIN }).everything, false)
+  assert.equal(M.parseReceipt({ txHash: "ab".repeat(32), txHashes: ["a", "b"], amount: "1" }).transactions, 2)
+  assert.equal(M.parseReceipt({ txHash: "ab".repeat(32), amount: "1" }).transactions, 1)
+  assert.equal(M.subtractXmr("2.5", "2"), "0.5")
+  assert.equal(M.subtractXmr("1.000000000001", "0.5"), "0.500000000001")
+  assert.equal(M.subtractXmr("12345678.123456789012", "0.000000000012"), "12345678.123456789")
+  assert.equal(M.subtractXmr("1", "1"), "")
+  assert.equal(M.subtractXmr("0.1", "0.2"), "")
+  assert.equal(M.sweepLeftover({ balance: "2.5", unlockedBalance: "2" }), "0.5 XMR is still waiting for confirmations and stays in the wallet.")
+  assert.equal(M.sweepLeftover({ balance: "2", unlockedBalance: "2" }), "")
+})

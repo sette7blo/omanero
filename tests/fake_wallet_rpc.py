@@ -133,8 +133,31 @@ def call(method, params):
             return fail(-17, "not enough unlocked money")
         return {"amount": amount, "fee": 30000000, "tx_hash": "cd" * 32,
                 "tx_metadata": "feed" + json.dumps(params["destinations"]).encode().hex()}
+    if method == "sweep_all":
+        if not params.get("do_not_relay") or not params.get("get_tx_metadata"):
+            return fail(-4, "test wallet only builds unrelayed transactions")
+        if params.get("account_index") != 0 or params.get("subaddr_indices_all") is not True:
+            return fail(-1, "test wallet sweeps all of account 0 only")
+        # FAKE_SWEEP: number of transactions, or "over" for one that spends
+        # more than the wallet has.
+        mode = os.environ.get("FAKE_SWEEP", "1")
+        count = 1 if mode == "over" else int(mode)
+        fee = 30000000
+        each = (2000000000000 - fee * count) // count
+        amounts = [each] * count
+        amounts[0] += 2000000000000 - fee * count - each * count
+        if mode == "over":
+            amounts = [2000000000000]
+        return {"amount_list": amounts, "fee_list": [fee] * count, "tx_hash_list": ["cd" * 32] * count,
+                "tx_metadata_list": ["5eep%d" % i + params["address"].encode().hex() for i in range(count)]}
     if method == "relay_tx":
-        with open(os.path.join(State.conf["wallet-dir"], "relayed.json"), "a") as handle:
+        relayed = os.path.join(State.conf["wallet-dir"], "relayed.json")
+        limit = os.environ.get("FAKE_RELAY_LIMIT")
+        if limit is not None and os.path.exists(relayed):
+            with open(relayed) as handle:
+                if len(handle.readlines()) >= int(limit):
+                    return fail(-1, "double spend")
+        with open(relayed, "a") as handle:
             handle.write(params["hex"] + "\n")
         return {"tx_hash": "ab" * 32}
     if method == "get_transfers":

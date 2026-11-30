@@ -342,6 +342,56 @@ class Wallet(unittest.TestCase):
         self.assertIn("Nothing to send", self.run_cli("relay", data={"id": review["id"]})["error"])
         self.assertEqual(len(lines_of(relayed)), 1)
 
+    def test_send_everything(self):
+        self.create()
+        relayed = self.tmp + "/data/omanero/mainnet/relayed.json"
+        review = self.run_cli("preview", data={"address": MAIN, "amount": " ALL "})
+        self.assertEqual((review["amount"], review["fee"], review["total"]), ("1.99997", "0.00003", "2"))
+        self.assertEqual((review["everything"], review["transactions"]), (True, 1))
+        self.assertFalse(os.path.exists(relayed))
+        sent = self.run_cli("relay", data={"id": review["id"]})
+        self.assertEqual((sent["txHash"], sent["txHashes"], sent["amount"]), ("ab" * 32, ["ab" * 32], "1.99997"))
+        self.assertEqual(lines_of(relayed), ["5eep0" + MAIN.encode().hex()])
+
+    def test_send_everything_in_several_transactions(self):
+        self.create()
+        relayed = self.tmp + "/data/omanero/mainnet/relayed.json"
+        # The wallet service reads FAKE_ settings when it starts.
+        self.run_cli("lock")
+        env = dict(self.env, FAKE_SWEEP="3")
+        self.run_cli("unlock", data={"password": "hunter2"}, env=env)
+        review = self.run_cli("preview", data={"address": MAIN, "amount": "all"}, env=env)
+        self.assertEqual((review["transactions"], review["fee"], review["total"]), (3, "0.00009", "2"))
+        sent = self.run_cli("relay", data={"id": review["id"]})
+        self.assertEqual(len(sent["txHashes"]), 3)
+        self.assertEqual(lines_of(relayed), ["5eep%d" % i + MAIN.encode().hex() for i in range(3)])
+
+    def test_send_everything_stops_and_says_so_when_the_node_refuses(self):
+        self.create()
+        relayed = self.tmp + "/data/omanero/mainnet/relayed.json"
+        self.run_cli("lock")
+        env = dict(self.env, FAKE_RELAY_LIMIT="1", FAKE_SWEEP="3")
+        self.run_cli("unlock", data={"password": "hunter2"}, env=env)
+        review = self.run_cli("preview", data={"address": MAIN, "amount": "all"}, env=env)
+        failed = self.run_cli("relay", data={"id": review["id"]}, env=env)
+        self.assertIn("Sent 1 of 3 transactions", failed["error"])
+        self.assertIn("History", failed["error"])
+        self.assertEqual(len(lines_of(relayed)), 1)
+        self.assertIn("Nothing to send", self.run_cli("relay", data={"id": review["id"]}, env=env)["error"])
+
+    def test_send_everything_refuses_a_sweep_that_does_not_add_up(self):
+        self.create()
+        self.run_cli("lock")
+        env = dict(self.env, FAKE_SWEEP="over")
+        self.run_cli("unlock", data={"password": "hunter2"}, env=env)
+        self.assertIn("unexpected transaction", self.run_cli("preview", data={"address": MAIN, "amount": "all"}, env=env)["error"])
+        self.assertFalse(os.path.exists(self.state + "/pending.json"))
+
+    def test_a_payment_link_cannot_ask_for_everything(self):
+        self.create()
+        got = self.run_cli("uri", "monero:%s?tx_amount=all" % MAIN)
+        self.assertIn("dot for decimals", got["error"])
+
     def test_stale_review_is_refused(self):
         self.create()
         review = self.run_cli("preview", data={"address": MAIN, "amount": "0.25"})

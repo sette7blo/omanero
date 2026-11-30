@@ -2,11 +2,12 @@
 
 ## Where we are
 
-v0.5.2 released 2026-11-18 (unlocking about twice as fast; v0.5.1 fixed the two findings of the
-marketplace review). Checked on stagenet against a real
-`monero-wallet-rpc` 0.18.5.4 on 2026-11-15: create, sync, lock, unlock, wrong password,
-restore by date, address checks, review with no funds, history, link request, seed.
-**Not yet checked: a real send** (needs stagenet coins) and the three mainnet nodes.
+v0.6.0 released 2026-11-30 (subaddresses on the Receive tab). Listed on the Omarchy
+marketplace since 2026-11-19; later versions go through a verify request there.
+Checked on stagenet against a real `monero-wallet-rpc` 0.18.5.4 on 2026-11-15: create,
+sync, lock, unlock, wrong password, restore by date, address checks, review with no funds,
+history, link request, seed. A real send and the Authors tab were confirmed by hand by
+2026-11-30, and subaddresses on screen on 2026-11-30.
 
 Tipping on X is omanero's own browser extension (`extension/`), decided 2026-11-15:
 XMRadar was dropped as too heavy and as a separate thing that cannot light the bar icon.
@@ -24,7 +25,7 @@ small operator, and it would be the extension's first network request.
 
 Tipping plugin authors (2026-11-15): the convention is `"funding": { "monero": "..." }`
 in a plugin's `manifest.json`, documented in the README. The Authors tab reads installed
-manifests. The author's own plugins carry the field since 2026-11-15. Not yet seen on screen.
+manifests. The author's own plugins carry the field since 2026-11-15.
 
 Several wallets (2026-11-15): add, switch and remove in Settings and on the command line.
 Tested against the fake wallet service only; not yet seen on screen or with the real one.
@@ -35,17 +36,15 @@ RAWmakase; nobody ships it yet.
 
 ## Next, in order
 
-1. Get stagenet coins from a faucet into a stagenet wallet and send them: review, fee,
-   relay, history, and the auto-lock afterwards.
-2. Look at every panel view on screen and fix layout.
-3. Create a mainnet wallet and confirm each of the three default nodes syncs it.
+1. Send everything (#18) and an amount on the Receive QR code (#19), released together.
+2. Look at the several-wallets views on screen: add, switch and remove in Settings.
+3. Confirm each of the three default mainnet nodes syncs a wallet.
 4. Propose a Tip button to the two plugin managers (omaplug and juancasanueva's
    plugin-manager): read `funding.monero` from the manifest, open a `monero:` link.
 
 ## Ideas, not scheduled
 
 - Polyseed (16-word) restore.
-- "Send everything" (sweep).
 - Fiat value next to amounts.
 - Tor or a SOCKS proxy for the node connection.
 - Verified addresses and badges for people never visited: check handles against
@@ -53,7 +52,6 @@ RAWmakase; nobody ships it yet.
   needs an explicit decision.
 - Check the address checksum in the extension, so a mistyped address gets no Tip control.
 - Firefox build of the extension.
-- An amount on the Receive QR code.
 - Translations: move the panel strings into `i18n/en.json`.
 
 ## Standing constraints

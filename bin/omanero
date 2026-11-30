@@ -74,6 +74,8 @@ MAX_HISTORY = 50
 # from its seed always finds payments to all of these.
 MAX_SUBADDRESSES = 50
 MAX_LABEL = 40
+# A sweep of many small payments can need several transactions.
+MAX_SWEEP_TXS = 20
 MAX_PAGE_ITEMS = 5
 MAX_PLUGINS = 100
 MAX_MANIFEST_BYTES = 256 * 1024
@@ -1171,20 +1173,59 @@ def cmd_lock(cfg, data):
     return {}
 
 
+def wants_everything(value):
+    return str(value or "").strip().lower() == "all"
+
+
+def build_transfer(cfg, address, amount):
+    tx = wallet_rpc("transfer", {
+        "destinations": [{"amount": amount, "address": address}],
+        "account_index": 0, "priority": 0,
+        "do_not_relay": True, "get_tx_metadata": True}, timeout=180)
+    metadata = str(tx.get("tx_metadata", ""))
+    if not metadata or int(tx.get("amount", -1)) != amount:
+        raise Fail("The wallet built an unexpected transaction; nothing was sent")
+    return [metadata], amount, int(tx.get("fee", 0))
+
+
+def build_sweep(cfg, address):
+    spendable = clamp_int(wallet_rpc("get_balance", {"account_index": 0}, timeout=10).get("unlocked_balance"),
+                          0, 2 ** 63, 0)
+    if spendable <= 0:
+        raise Fail("Nothing is spendable yet. Incoming money needs 10 confirmations.")
+    # Every subaddress of account 0: without subaddr_indices_all the wallet
+    # sweeps only one subaddress it picks at random.
+    tx = wallet_rpc("sweep_all", {
+        "address": address, "account_index": 0, "subaddr_indices_all": True, "priority": 0,
+        "do_not_relay": True, "get_tx_metadata": True}, timeout=300)
+    metadata = [str(m or "") for m in (tx.get("tx_metadata_list") or [])]
+    amounts = tx.get("amount_list") or []
+    fees = tx.get("fee_list") or []
+    try:
+        amount, fee = sum(int(a) for a in amounts), sum(int(f) for f in fees)
+    except (TypeError, ValueError):
+        amount = fee = -1
+    # A sweep the wallet splits into a few transactions is normal; anything
+    # that does not add up to at most what is spendable is not sent.
+    if (not metadata or not all(metadata) or len(metadata) > MAX_SWEEP_TXS
+            or len(amounts) != len(metadata) or len(fees) != len(metadata)
+            or amount <= 0 or fee < 0 or amount + fee > spendable):
+        raise Fail("The wallet built an unexpected transaction; nothing was sent")
+    return metadata, amount, fee
+
+
 def cmd_preview(cfg, data):
     require_unlocked()
     address = check_address(data.get("address"), cfg["network"])
-    amount = parse_amount(data.get("amount"))
+    everything = wants_everything(data.get("amount"))
+    amount = 0 if everything else parse_amount(data.get("amount"))
     try:
         check = wallet_rpc("validate_address", {"address": address}, timeout=10)
         if not check.get("valid") or check.get("nettype") not in (None, "", cfg["network"]):
             raise Fail("That address is not valid on %s" % cfg["network"])
         # Built and signed but not broadcast, so the fee on the confirmation
         # is the real one and what gets sent is exactly what was reviewed.
-        tx = wallet_rpc("transfer", {
-            "destinations": [{"amount": amount, "address": address}],
-            "account_index": 0, "priority": 0,
-            "do_not_relay": True, "get_tx_metadata": True}, timeout=180)
+        metadata, amount, fee = build_sweep(cfg, address) if everything else build_transfer(cfg, address, amount)
     except RpcError as error:
         if "not enough" in error.message.lower():
             raise Fail("Not enough spendable money for this amount and its fee.")
@@ -1192,16 +1233,13 @@ def cmd_preview(cfg, data):
     except RpcDown as error:
         raise Fail("The wallet is busy syncing. Try again in a moment." if error.timed_out
                    else "The wallet stopped responding")
-    metadata = str(tx.get("tx_metadata", ""))
-    if not metadata or int(tx.get("amount", -1)) != amount:
-        raise Fail("The wallet built an unexpected transaction; nothing was sent")
-    fee = int(tx.get("fee", 0))
     pending = {"id": secrets.token_hex(8), "address": address, "amount": amount, "fee": fee,
-               "metadata": metadata, "createdAt": int(time.time())}
+               "metadata": metadata, "everything": everything, "createdAt": int(time.time())}
     write_private(state_path("pending.json"), json.dumps(pending))
     touch_session()
     return {"id": pending["id"], "address": address, "amount": format_xmr(amount),
-            "fee": format_xmr(fee), "total": format_xmr(amount + fee)}
+            "fee": format_xmr(fee), "total": format_xmr(amount + fee),
+            "everything": everything, "transactions": len(metadata)}
 
 
 def cmd_relay(cfg, data):
@@ -1212,16 +1250,30 @@ def cmd_relay(cfg, data):
     remove(state_path("pending.json"))
     if time.time() - int(pending.get("createdAt", 0)) > PENDING_MAX_AGE:
         raise Fail("The review is too old. Review the payment again.")
-    try:
-        result = wallet_rpc("relay_tx", {"hex": pending["metadata"]}, timeout=120)
-    except RpcError as error:
-        raise Fail("The node did not accept it: %s" % clean_text(error.message))
-    except RpcDown:
-        raise Fail("No answer from the wallet. Check History before sending again.")
+    metadata = pending.get("metadata")
+    metadata = [metadata] if isinstance(metadata, str) else list(metadata or [])
+    if not metadata:
+        raise Fail("Nothing to send. Review the payment again.")
+    hashes = []
+    for blob in metadata:
+        try:
+            result = wallet_rpc("relay_tx", {"hex": blob}, timeout=120)
+        except RpcError as error:
+            if not hashes:
+                raise Fail("The node did not accept it: %s" % clean_text(error.message))
+            raise Fail("Sent %d of %d transactions; the node did not accept the next one: %s. "
+                       "Check History, then review again to send what is left."
+                       % (len(hashes), len(metadata), clean_text(error.message)))
+        except RpcDown:
+            if not hashes:
+                raise Fail("No answer from the wallet. Check History before sending again.")
+            raise Fail("Sent %d of %d transactions, then no answer from the wallet. "
+                       "Check History before sending again." % (len(hashes), len(metadata)))
+        tx_hash = str(result.get("tx_hash", "")).lower()
+        hashes.append(tx_hash if HEX64_RE.match(tx_hash) else "")
     remove(state_path("request.json"))
     touch_session()
-    tx_hash = str(result.get("tx_hash", "")).lower()
-    return {"txHash": tx_hash if HEX64_RE.match(tx_hash) else "",
+    return {"txHash": hashes[0] if hashes else "", "txHashes": hashes,
             "amount": format_xmr(pending["amount"]), "fee": format_xmr(pending["fee"])}
 
 
@@ -1747,7 +1799,9 @@ def interactive_send(cfg, args):
     with with_lock(True):
         preview = cmd_preview(cfg, {"address": args.address, "amount": args.amount})
     print("To:     %s" % preview["address"])
-    print("Amount: %s XMR" % preview["amount"])
+    print("Amount: %s XMR%s" % (preview["amount"], ", everything spendable" if preview["everything"] else ""))
+    if preview["transactions"] > 1:
+        print("Sent as %d transactions" % preview["transactions"])
     print("Fee:    %s XMR" % preview["fee"])
     print("Total:  %s XMR" % preview["total"])
     if ask("Send it? Type yes: ").strip().lower() != "yes":
@@ -1850,7 +1904,7 @@ def build_parser():
     sub.add_parser("lock", help="close the wallet and stop the wallet service")
     send = sub.add_parser("send", help="review and send a payment from the terminal")
     send.add_argument("address")
-    send.add_argument("amount")
+    send.add_argument("amount", help="in XMR, or all for everything spendable")
     preview = sub.add_parser("preview", help=argparse.SUPPRESS)
     preview.add_argument("address", nargs="?", default="")
     preview.add_argument("amount", nargs="?", default="")

@@ -187,12 +187,16 @@ function parseReview(result) {
   var id = typeof result.id === "string" && ID_RE.test(result.id) ? result.id : ""
   var to = address(result.address)
   if (!id || !to) return null
-  return { id: id, address: to, amount: amount(result.amount), fee: amount(result.fee), total: amount(result.total) }
+  return {
+    id: id, address: to, amount: amount(result.amount), fee: amount(result.fee), total: amount(result.total),
+    everything: result.everything === true, transactions: Math.max(1, Math.min(20, int(result.transactions)))
+  }
 }
 
 function parseReceipt(result) {
   var hash = typeof result.txHash === "string" && HEX64_RE.test(result.txHash) ? result.txHash : ""
-  return { txHash: hash, amount: amount(result.amount), fee: amount(result.fee) }
+  var hashes = Array.isArray(result.txHashes) ? result.txHashes.length : 0
+  return { txHash: hash, amount: amount(result.amount), fee: amount(result.fee), transactions: Math.max(1, Math.min(20, hashes)) }
 }
 
 function parseTransfers(result) {
@@ -406,8 +410,38 @@ function sendProblem(to, value, network) {
   if (prefixes.indexOf(a.charAt(0)) === -1) return "That address is for another network."
   var v = String(value || "").replace(/\s+/g, "")
   if (v === "") return "Enter an amount."
+  if (isEverything(v)) return ""
   if (!/^\d{1,9}(\.\d{1,12})?$/.test(v) || Number(v) <= 0) return "Write the amount with a dot for decimals, for example 0.05."
   return ""
+}
+
+// "all" in the amount field sends everything spendable. Only the panel's own
+// button and the terminal write it; a payment link's amount is always a number.
+function isEverything(value) {
+  return String(value || "").replace(/\s+/g, "").toLowerCase() === "all"
+}
+
+// What the review says stays behind: money that still waits for confirmations.
+function sweepLeftover(st) {
+  if (!st || st.balance === st.unlockedBalance) return ""
+  var left = subtractXmr(st.balance, st.unlockedBalance)
+  return left === "" ? "" : left + " XMR is still waiting for confirmations and stays in the wallet."
+}
+
+// a - b for two amount strings, exact to the piconero; "" unless a > b.
+// Whole and fractional parts are kept apart so nothing passes 2^53.
+function subtractXmr(a, b) {
+  if (!AMOUNT_RE.test(String(a)) || !AMOUNT_RE.test(String(b))) return ""
+  function split(v) {
+    var parts = String(v).split(".")
+    return [Number(parts[0]), Number(((parts[1] || "") + "000000000000").slice(0, 12))]
+  }
+  var x = split(a), y = split(b)
+  var whole = x[0] - y[0], frac = x[1] - y[1]
+  if (frac < 0) { frac += 1e12; whole -= 1 }
+  if (whole < 0 || (whole === 0 && frac === 0)) return ""
+  var digits = ("000000000000" + frac).slice(-12).replace(/0+$/, "")
+  return String(whole) + (digits ? "." + digits : "")
 }
 
 function timeAgo(seconds, nowMs) {
@@ -454,7 +488,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncLine: syncLine, level: level, tooltip: tooltip, heroMeta: heroMeta, networkLine: networkLine, walletLabel: walletLabel, heroTitle: heroTitle,
     tabForKey: tabForKey, nextTab: nextTab, walletNameProblem: walletNameProblem,
     passwordProblem: passwordProblem, seedProblem: seedProblem, sendProblem: sendProblem,
-    timeAgo: timeAgo, transferRows: transferRows,
+    timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr,
     parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt
   }
 }

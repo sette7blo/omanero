@@ -777,9 +777,19 @@ Panel {
               onAccepted: root.submitReview()
             }
             Note {
-              text: root.st.unlockedBalance === root.st.balance
+              text: Model.isEverything(amountField.text)
+                ? "Everything spendable, " + root.st.unlockedBalance + " XMR. The fee comes out of it."
+                : root.st.unlockedBalance === root.st.balance
                 ? "Spendable: " + root.st.unlockedBalance + " XMR"
                 : "Spendable: " + root.st.unlockedBalance + " of " + root.st.balance + " XMR. The rest is waiting for confirmations."
+            }
+            PanelButton {
+              visible: !Model.isEverything(amountField.text)
+              text: "Everything"
+              onClicked: {
+                root.clearMessages()
+                amountField.text = "all"
+              }
             }
           }
 
@@ -813,7 +823,19 @@ Panel {
           ReviewLine { name: "Pay to"; value: root.review ? Model.groupedAddress(root.review.address) : "" }
           ReviewLine { name: "Amount"; value: root.review ? root.review.amount + " XMR" : "" }
           ReviewLine { name: "Network fee"; value: root.review ? root.review.fee + " XMR" : "" }
-          ReviewLine { name: "Total"; strong: true; value: root.review ? root.review.total + " XMR" : "" }
+          ReviewLine {
+            name: "Total"; strong: true
+            value: root.review ? root.review.total + " XMR" + (root.review.everything ? ", everything spendable" : "") : ""
+          }
+          ReviewLine {
+            visible: root.review !== null && root.review.transactions > 1
+            name: "Transactions"
+            value: root.review ? String(root.review.transactions) : ""
+          }
+          Note {
+            visible: text !== ""
+            text: root.review && root.review.everything ? Model.sweepLeftover(root.st) : ""
+          }
           Note { text: "A Monero payment cannot be reversed. Read the address through once more." }
 
           RowLayout {
@@ -839,7 +861,11 @@ Panel {
           spacing: Style.spacing.xxl
           visible: root.tab === "send" && root.receipt !== null && !root.review
 
-          Body { text: root.receipt ? "Sent " + root.receipt.amount + " XMR." : "" }
+          Body {
+            text: !root.receipt ? ""
+              : root.receipt.transactions > 1 ? "Sent " + root.receipt.amount + " XMR in " + root.receipt.transactions + " transactions."
+              : "Sent " + root.receipt.amount + " XMR."
+          }
           ReviewLine {
             visible: value !== ""
             name: "Transaction"
