@@ -423,6 +423,17 @@ class Wallet(unittest.TestCase):
         self.assertEqual(got["address"], MAIN)
         with open(self.tmp + "/qr-input") as handle:
             self.assertEqual(handle.read(), "monero:" + MAIN)
+        self.assertEqual((got["amount"], got["link"]), ("", "monero:" + MAIN))
+        asked = self.run_cli("qr", "--amount", " 0.0500 ", env=dict(self.env, OMANERO_QRENCODE=stub))
+        self.assertEqual((asked["amount"], asked["link"]), ("0.05", "monero:%s?tx_amount=0.05" % MAIN))
+        with open(self.tmp + "/qr-input") as handle:
+            self.assertEqual(handle.read(), "monero:%s?tx_amount=0.05" % MAIN)
+        for bad in ("0,05", "0", "-1", "1e3", "all"):
+            self.assertIn("amount", self.run_cli("qr", "--amount", bad, env=dict(self.env, OMANERO_QRENCODE=stub))["error"])
+        # The link the code carries fills in the same address and amount.
+        self.run_cli("uri", asked["link"])
+        request = self.run_cli("status")["request"]
+        self.assertEqual((request["address"], request["amount"]), (MAIN, "0.05"))
         missing = self.run_cli("qr", env=dict(self.env, OMANERO_QRENCODE=self.tmp + "/nope"))
         self.assertIn("qrencode is not installed", missing["error"])
 

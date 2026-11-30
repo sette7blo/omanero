@@ -22,6 +22,7 @@ Panel {
   property string setupMode: "create"
   property string formError: ""
   property bool copied: false
+  property bool copiedLink: false
   property bool showQr: false
   // 0 is the main address, otherwise the subaddress index shown on Receive.
   property int receiveIndex: 0
@@ -57,7 +58,15 @@ Panel {
   readonly property var receivePick: receiveIndex > 0 ? Model.subaddressAt(st.subaddresses, receiveIndex) : null
   readonly property string receiveAddress: receivePick ? receivePick.address : st.address
   readonly property string walletKey: st.network + "/" + st.wallet
-  readonly property var qr: service && service.qr && service.qr.address === receiveAddress ? service.qr : null
+  // "" for no amount, null while the typed amount is not valid.
+  readonly property var askedAmount: Model.qrAmount(qrAmountField.text)
+  readonly property string receiveLink: askedAmount === null ? "" : Model.paymentLink(receiveAddress, askedAmount)
+  // The last code for the picked address. While a new amount is being drawn it
+  // stays on screen, dimmed, so the card does not jump; it is never shown for
+  // an amount that is not valid.
+  readonly property var qr: service && service.qr && service.qr.address === receiveAddress
+    && askedAmount !== null ? service.qr : null
+  readonly property bool qrCurrent: qr !== null && qr.amount === askedAmount
 
   // loading | missing | seed | settings | setup | locked | wallet
   readonly property string view: {
@@ -74,6 +83,7 @@ Panel {
     || newPassField.activeFocus || repeatPassField.activeFocus || unlockField.activeFocus
     || addressField.activeFocus || amountField.activeFocus || nodeField.activeFocus
     || lockField.field.activeFocus || nameField.activeFocus || labelField.activeFocus
+    || qrAmountField.activeFocus
 
   // 0 to 3, stepped by a timer while a command runs.
   property int busyStep: 0
@@ -104,10 +114,12 @@ Panel {
   function pickReceive(index) {
     root.receiveIndex = index
     root.copied = false
+    root.copiedLink = false
   }
 
   function loadQrIfShown() {
-    if (root.showQr && !root.qr && root.receiveAddress !== "" && root.service) root.service.loadQr(root.receiveAddress)
+    if (root.showQr && !root.qrCurrent && root.receiveAddress !== "" && root.askedAmount !== null && root.service)
+      root.service.loadQr(root.receiveAddress, root.askedAmount)
   }
 
   function makeAddress() {
@@ -117,6 +129,12 @@ Panel {
   }
 
   onReceiveAddressChanged: loadQrIfShown()
+  // Here rather than in the field's onTextChanged: that handler can run before
+  // askedAmount has caught up with the new text.
+  onAskedAmountChanged: {
+    root.copiedLink = false
+    loadQrIfShown()
+  }
   // Another wallet has its own subaddresses; start again from its main address.
   onWalletKeyChanged: root.receiveIndex = 0
 
@@ -275,6 +293,7 @@ Panel {
         root.copied = false
         root.showQr = false
         labelField.text = ""
+        qrAmountField.text = ""
         root.addingWallet = false
         root.confirmRemove = false
         root.pickingWallet = false
@@ -298,6 +317,7 @@ Panel {
       if (kind === "forget") { root.confirmRemove = false; if (ok) root.showSettings = false }
       if (kind === "relay" && ok) { addressField.text = ""; amountField.text = ""; root.pickedTip = null }
       if (kind === "config" && ok) root.showSettings = false
+      if (kind === "lock") qrAmountField.text = ""
       if (kind === "address" && ok) { labelField.text = ""; root.pickReceive(root.service.madeIndex) }
       // A code asked for while another address was picked draws nothing; ask again.
       if (kind === "qr" && ok) root.loadQrIfShown()
@@ -917,6 +937,7 @@ Panel {
             readonly property int moduleSize: size > 0 ? Math.max(3, Math.floor(Style.space(220) / size)) : 0
 
             visible: root.showQr && size > 0
+            opacity: root.qrCurrent ? 1 : 0.25
             width: size * moduleSize
             height: width
             anchors.horizontalCenter: parent.horizontalCenter
@@ -946,6 +967,23 @@ Panel {
             name: root.receivePick ? Model.subaddressName(root.receivePick) : "Your address"
             value: Model.groupedAddress(root.receiveAddress)
           }
+
+          Field {
+            label: "Ask for an amount, optional"
+            GuardedTextField {
+              id: qrAmountField
+              width: parent.width
+              placeholderText: "0.05"
+              foreground: root.foreground
+              accent: root.accent
+            }
+            Note {
+              visible: root.askedAmount !== ""
+              text: root.askedAmount === null
+                ? "Write the amount with a dot for decimals, for example 0.05."
+                : "The QR code and Copy link carry this amount; a wallet that scans or opens them fills it in. The payer can still change it."
+            }
+          }
           RowLayout {
             width: parent.width
             spacing: Style.spacing.lg
@@ -967,8 +1005,17 @@ Panel {
                 root.loadQrIfShown()
               }
             }
+            PanelButton {
+              visible: root.receiveLink !== "" && root.askedAmount !== ""
+              text: root.copiedLink ? "Copied" : "Copy link"
+              onClicked: {
+                Util.execArgv(["wl-copy", "--", root.receiveLink])
+                root.copiedLink = true
+              }
+            }
             Item { Layout.fillWidth: true }
           }
+
           Note { text: "Share this address to be paid. Incoming money shows up after the next block, about two minutes." }
 
           Note {

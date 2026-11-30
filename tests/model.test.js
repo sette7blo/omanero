@@ -219,7 +219,7 @@ test("history rows", () => {
 
 test("qr rows must be a clean square", () => {
   const rows = Array(25).fill("01".repeat(12) + "1")
-  assert.deepEqual(M.parseQr({ address: MAIN, rows }), { address: MAIN, rows, size: 25 })
+  assert.deepEqual(M.parseQr({ address: MAIN, rows }), { address: MAIN, amount: "", link: "monero:" + MAIN, rows, size: 25 })
   assert.equal(M.parseQr({ address: "<b>", rows }), null)
   assert.equal(M.parseQr({ address: MAIN, rows: rows.slice(1) }), null)
   assert.equal(M.parseQr({ address: MAIN, rows: rows.map(r => r.replace("0", "x")) }), null)
@@ -302,4 +302,26 @@ test("send everything", () => {
   assert.equal(M.subtractXmr("0.1", "0.2"), "")
   assert.equal(M.sweepLeftover({ balance: "2.5", unlockedBalance: "2" }), "0.5 XMR is still waiting for confirmations and stays in the wallet.")
   assert.equal(M.sweepLeftover({ balance: "2", unlockedBalance: "2" }), "")
+})
+
+test("amount in the receive qr code", () => {
+  assert.equal(M.qrAmount(""), "")
+  assert.equal(M.qrAmount(" 0.0500 "), "0.05")
+  assert.equal(M.qrAmount("007.10"), "7.1")
+  assert.equal(M.qrAmount("2.000"), "2")
+  assert.equal(M.qrAmount("0"), null)
+  assert.equal(M.qrAmount("0,05"), null)
+  assert.equal(M.qrAmount("all"), null)
+  const rows = Array(21).fill("1".repeat(21))
+  const qr = M.parseQr({ address: MAIN, amount: "0.05", rows: rows })
+  assert.equal(qr.link, "monero:" + MAIN + "?tx_amount=0.05")
+  assert.equal(M.parseQr({ address: MAIN, rows: rows }).link, "monero:" + MAIN)
+  assert.equal(M.parseQr({ address: MAIN, amount: "1&x=2", rows: rows }).amount, "")
+})
+
+test("payment link for the receive tab", () => {
+  assert.equal(M.paymentLink(MAIN, ""), "monero:" + MAIN)
+  assert.equal(M.paymentLink(MAIN, "0.05"), "monero:" + MAIN + "?tx_amount=0.05")
+  assert.equal(M.paymentLink(MAIN, "1&x=2"), "monero:" + MAIN)
+  assert.equal(M.paymentLink("<b>", "0.05"), "")
 })
