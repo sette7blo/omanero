@@ -6,6 +6,12 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Everything** on the Send tab sends all that is spendable to one address, from every
+  subaddress, with the fee taken out of it, through the same review screen. The review
+  names any money still waiting for confirmations, which stays in the wallet, and says
+  when the wallet needs more than one transaction. In a terminal: `omanero send <address> all`.
+
 ## [v0.6.0] - 2026-11-30
 
 ### Added
