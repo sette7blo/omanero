@@ -2,8 +2,9 @@
 
 ## Where we are
 
-v0.7.0 released 2026-11-30 (send everything, an amount on the Receive QR code; v0.6.0 the
-same day added subaddresses). Listed on the Omarchy
+v0.8.0 released 2026-12-01: the panel redesigned around a home screen, with pages for
+Send, Receive, History and Tip authors and checks while typing. v0.7.0 (2026-11-30) added
+send everything and an amount on the Receive QR code; v0.6.0 the same day subaddresses. Listed on the Omarchy
 marketplace since 2026-11-19; later versions go through a verify request there.
 Checked on stagenet against a real `monero-wallet-rpc` 0.18.5.4 on 2026-11-15: create,
 sync, lock, unlock, wrong password, restore by date, address checks, review with no funds,
