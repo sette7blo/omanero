@@ -6,6 +6,12 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The README screenshots and the marketplace preview show the redesigned panel,
+  with a new one of home and one of the payment review. The README describes the
+  home screen and its pages.
+
 ## [v0.8.0] - 2026-12-01
 
 ### Changed
