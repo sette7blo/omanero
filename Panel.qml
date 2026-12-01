@@ -18,7 +18,8 @@ Panel {
   property var hostWidget: null
   property var service: null
   property bool showSettings: false
-  property string tab: "send"
+  // home, or one of the pages: send | receive | history | plugins
+  property string tab: "home"
   property string setupMode: "create"
   property string formError: ""
   property bool copied: false
@@ -197,15 +198,29 @@ Panel {
     root.service.saveConfig({ wallet: name })
   }
 
+  readonly property var pageOrder: ["home", "send", "receive", "history", "plugins"]
+  readonly property bool onPage: root.view === "wallet" && root.tab !== "home"
+
   function stepTab(direction) {
-    if (root.view === "wallet" && !root.review) root.tab = Model.nextTab(root.tab, direction)
+    if (root.view !== "wallet" || root.review) return
+    var i = Math.max(0, root.pageOrder.indexOf(root.tab))
+    root.tab = root.pageOrder[(i + direction + root.pageOrder.length) % root.pageOrder.length]
   }
 
-  // 1 to 4 pick a tab, W opens the wallet list, L (with Shift) locks. Plain l
+  // Back from a page to home; a payment under review goes back to its form.
+  function goBack() {
+    if (root.review) { if (root.service) root.service.cancelReview(); return }
+    if (root.receipt && root.service) root.service.clearReceipt()
+    if (root.addingAddress) { root.addingAddress = false; keyCatcher.forceActiveFocus() }
+    root.tab = "home"
+  }
+
+  // 1 to 4 open a page, 0 goes home, W opens the wallet list, L (with Shift) locks. Plain l
   // belongs to the shell's h/l movement, which steps through the tabs.
   function handleKey(text) {
     var tab = Model.tabForKey(text)
     if (tab !== "" && root.view === "wallet" && !root.review) { root.tab = tab; return }
+    if (text === "0" && root.view === "wallet" && !root.review) { root.goBack(); return }
     if ((text === "w" || text === "W") && root.canPickWallet) { root.pickingWallet = !root.pickingWallet; return }
     if (text === "L" && root.view === "wallet" && root.service && !root.busy) root.service.lock()
   }
@@ -221,6 +236,7 @@ Panel {
     if (root.busy || !root.service) return
     clearMessages()
     var problem = Model.sendProblem(addressField.text, amountField.text, root.st.network)
+      || Model.amountCheck(amountField.text, root.st.unlockedBalance)
     if (problem !== "") { root.formError = problem; return }
     root.service.previewSend(addressField.text.replace(/\s+/g, ""), amountField.text.replace(/\s+/g, ""))
   }
@@ -287,12 +303,18 @@ Panel {
   }
 
   function loadHistoryIfShown() {
-    if (root.opened && root.view === "wallet" && root.tab === "history"
+    if (root.opened && root.view === "wallet" && (root.tab === "history" || root.tab === "home")
         && root.service && !root.service.transfersLoaded) root.service.loadHistory()
   }
 
   onRequestIdChanged: applyRequest()
-  onTabChanged: { clearMessages(); loadHistoryIfShown(); loadPluginsIfShown() }
+  onTabChanged: {
+    // A field on the page being left must not keep focus while hidden; see
+    // GuardedTextField. Callers that focus a field on the new page do it after.
+    if (root.typing) keyCatcher.forceActiveFocus()
+    root.addingAddress = false
+    clearMessages(); loadHistoryIfShown(); loadPluginsIfShown(); pageIn.restart()
+  }
   onViewChanged: { root.formError = ""; loadHistoryIfShown() }
   onSetupModeChanged: clearMessages()
 
@@ -308,6 +330,8 @@ Panel {
         root.copied = false
         root.addingAddress = false
         root.copiedTx = false
+        // Opening again starts at home, unless a payment is half done.
+        if (!root.review && !root.receipt) root.tab = "home"
         labelField.text = ""
         qrAmountField.text = ""
         root.addingWallet = false
@@ -527,6 +551,156 @@ Panel {
     color: Util.alpha(root.foreground, 0.1)
   }
 
+  // A Material Design icon from the theme's Nerd Font.
+  component Glyph: Text {
+    property string code: ""
+    textFormat: Text.PlainText
+    text: code
+    color: root.foreground
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.icon
+  }
+
+  // One payment: direction mark, what and when, amount and state.
+  component TransferRow: Item {
+    id: transfer
+    property var row: ({})
+    implicitHeight: transferLayout.implicitHeight + Style.spacing.xl * 2
+
+    RowLayout {
+      id: transferLayout
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.spacing.xxl
+
+      Rectangle {
+        Layout.alignment: Qt.AlignVCenter
+        implicitWidth: Style.space(28)
+        implicitHeight: implicitWidth
+        radius: width / 2
+        color: Util.alpha(transfer.row.incoming ? root.accent : root.foreground, transfer.row.incoming ? 0.16 : 0.08)
+        Glyph {
+          anchors.centerIn: parent
+          code: transfer.row.incoming ? "\u{f0045}" : "\u{f005d}"
+          color: transfer.row.incoming ? root.accent : root.foreground
+          font.pixelSize: Style.font.body
+        }
+      }
+      Column {
+        Layout.fillWidth: true
+        spacing: Style.spacing.xs
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          text: transfer.row.label || ""
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+        }
+        FieldLabel {
+          width: parent.width
+          visible: text !== ""
+          text: transfer.row.subtitle || ""
+          elide: Text.ElideRight
+        }
+      }
+      Column {
+        spacing: Style.spacing.xs
+        Text {
+          textFormat: Text.PlainText
+          anchors.right: parent.right
+          text: transfer.row.title || ""
+          color: transfer.row.incoming ? root.accent : root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+        Text {
+          textFormat: Text.PlainText
+          anchors.right: parent.right
+          text: transfer.row.right || ""
+          color: transfer.row.waiting ? root.foreground : root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+  }
+
+  // The two big actions on the home screen.
+  component ActionTile: Rectangle {
+    id: tile
+    property string label: ""
+    property string code: ""
+    property bool filled: false
+    signal clicked()
+
+    implicitHeight: tileRow.implicitHeight + Style.spacing.xxl * 2
+    radius: Style.cornerRadius
+    readonly property color ink: filled ? Commons.Color.background : root.foreground
+    color: filled
+      ? (tileMouse.pressed ? Qt.darker(root.accent, 1.2) : tileMouse.containsMouse ? Qt.lighter(root.accent, 1.12) : root.accent)
+      : (tileMouse.pressed ? Util.alpha(root.foreground, 0.14) : tileMouse.containsMouse ? Util.alpha(root.foreground, 0.09) : Util.alpha(root.foreground, 0.05))
+    border.width: filled ? 0 : 1
+    border.color: Util.alpha(root.foreground, 0.14)
+    scale: tileMouse.pressed ? 0.98 : 1
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+    Behavior on scale { NumberAnimation { duration: Style.duration(140) } }
+
+    Row {
+      id: tileRow
+      anchors.centerIn: parent
+      spacing: Style.spacing.lg
+      Glyph {
+        anchors.verticalCenter: parent.verticalCenter
+        code: tile.code
+        color: tile.ink
+        font.pixelSize: Style.font.iconLarge
+      }
+      Text {
+        textFormat: Text.PlainText
+        anchors.verticalCenter: parent.verticalCenter
+        text: tile.label
+        color: tile.ink
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
+    }
+    MouseArea {
+      id: tileMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: tile.clicked()
+    }
+  }
+
+  // A line under a field that says whether what is typed will do.
+  component CheckLine: Row {
+    property string message: ""
+    property bool ok: false
+    visible: message !== ""
+    spacing: Style.spacing.md
+    Rectangle {
+      visible: parent.ok
+      width: Style.space(6)
+      height: width
+      radius: width / 2
+      color: root.accent
+      anchors.verticalCenter: parent.verticalCenter
+    }
+    Text {
+      textFormat: Text.PlainText
+      text: parent.message
+      color: parent.ok ? root.dim : Commons.Color.urgent
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
   // ---- Panel -----------------------------------------------------------------
 
   KeyboardPanel {
@@ -544,6 +718,7 @@ Panel {
       blocked: root.typing
       onCloseRequested: {
         if (root.pickingWallet) root.pickingWallet = false
+        else if (root.onPage) root.goBack()
         else root.close()
       }
       onTabRequested: function(direction) { root.stepTab(direction) }
@@ -556,217 +731,96 @@ Panel {
       width: parent.width
       spacing: Style.spacing.xxxl
 
-      // ---- Header: the balance is the first thing read ----
-      Item {
-        id: header
-        width: parent.width
-        implicitHeight: Math.max(headerText.implicitHeight, headerActions.implicitHeight)
-
-        MoneroIcon {
-          id: headerIcon
-          anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.topMargin: Style.spacing.xs
-          size: Style.font.display
-          iconColor: root.view === "wallet" ? root.accent : root.foreground
-          strokeWidth: 1.75
-        }
-
-        Column {
-          id: headerText
-          anchors.left: headerIcon.right
-          anchors.leftMargin: Style.spacing.xxxl
-          anchors.right: headerActions.left
-          anchors.rightMargin: Style.spacing.lg
-          spacing: Style.spacing.sm
-
-          Row {
-            visible: root.view === "wallet"
-            spacing: 0
-
-            Text {
-              id: wholeText
-              textFormat: Text.PlainText
-              text: root.balance.whole
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.displayLarge
-              font.bold: true
-            }
-            Text {
-              textFormat: Text.PlainText
-              anchors.baseline: wholeText.baseline
-              text: root.balance.fraction
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.heading
-              font.bold: true
-            }
-            Text {
-              textFormat: Text.PlainText
-              anchors.baseline: wholeText.baseline
-              leftPadding: Style.spacing.md
-              text: "XMR"
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-            }
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            visible: root.view !== "wallet"
-            width: parent.width
-            elide: Text.ElideRight
-            text: root.view === "locked" ? "Locked"
-              : root.view === "settings" ? "Settings"
-              : root.view === "seed" ? "Your seed"
-              : root.view === "setup" ? (root.addingWallet ? "Add a wallet" : "Set up Monero")
-              : root.view === "missing" ? "Installing"
-              : "Monero"
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.display
-            font.bold: true
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            visible: text !== ""
-            width: parent.width
-            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-            // The node gets a line of its own rather than breaking at a dash.
-            text: root.view === "locked" || root.view === "setup" || root.view === "settings"
-              ? Model.networkLine(root.st).replace(" via ", "\nvia ") : ""
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Row {
-            spacing: Style.spacing.lg
-            visible: root.view === "wallet"
-
-            Rectangle {
-              id: toneDot
-              width: Style.space(7)
-              height: width
-              radius: width / 2
-              anchors.verticalCenter: parent.verticalCenter
-              color: root.tone === "ready" ? root.accent
-                : root.tone === "offline" ? Commons.Color.urgent
-                : root.dim
-
-              SequentialAnimation on opacity {
-                running: root.view === "wallet" && root.tone === "syncing" && root.opened && !Style.reduceMotion
-                loops: Animation.Infinite
-                onRunningChanged: if (!running) toneDot.opacity = 1
-                NumberAnimation { to: 0.3; duration: 700; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
-              }
-            }
-
-            Text {
-              id: statusText
-              textFormat: Text.PlainText
-              anchors.verticalCenter: parent.verticalCenter
-              text: Model.syncLine(root.st) + (Model.walletLabel(root.st) !== "" ? "   " + root.st.wallet : "")
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              elide: Text.ElideRight
-              width: Math.min(implicitWidth, headerText.width - toneDot.width - parent.spacing
-                - (stagenetTag.visible ? stagenetTag.width + parent.spacing : 0))
-            }
-
-            // Stagenet is play money; it is named wherever the balance is.
-            Rectangle {
-              id: stagenetTag
-              visible: root.st.network === "stagenet" && root.view === "wallet"
-              anchors.verticalCenter: parent.verticalCenter
-              width: stagenetText.implicitWidth + Style.spacing.lg * 2
-              height: stagenetText.implicitHeight + Style.spacing.xxs * 2
-              radius: Style.cornerRadius
-              color: "transparent"
-              border.width: 1
-              border.color: Commons.Color.urgent
-              Text {
-                id: stagenetText
-                textFormat: Text.PlainText
-                anchors.centerIn: parent
-                text: "stagenet"
-                color: Commons.Color.urgent
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-            }
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            visible: root.view === "wallet" && root.pending !== ""
-            width: parent.width
-            wrapMode: Text.WordWrap
-            text: root.pending + " XMR on the way, waiting for confirmations"
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-
-        Row {
-          id: headerActions
-          anchors.right: parent.right
-          anchors.top: parent.top
-          spacing: Style.spacing.sm
-
-          PanelActionButton {
-            visible: root.canPickWallet
-            iconText: "\u{f0584}"
-            tooltipText: root.pickingWallet ? "Close the wallet list" : "Switch wallet (W)"
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            onClicked: root.pickingWallet = !root.pickingWallet
-          }
-          PanelActionButton {
-            visible: root.view === "wallet"
-            iconText: "\u{f033e}"
-            tooltipText: "Lock (Shift+L)"
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            onClicked: if (root.service && !root.busy) root.service.lock()
-          }
-          PanelActionButton {
-            visible: root.view !== "loading" && root.view !== "missing" && root.view !== "seed"
-            iconText: root.showSettings ? "\u{f0156}" : "\u{f0493}"
-            tooltipText: root.showSettings ? "Close settings" : "Settings"
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            onClicked: {
-              if (root.showSettings) root.showSettings = false
-              else root.openSettings()
-            }
-          }
-        }
-      }
-
-      // ---- Wallet tools missing ----
-      Column {
+      // ---- Top bar: where you are, and the wallet-wide controls ----
+      RowLayout {
         width: parent.width
         spacing: Style.spacing.lg
-        visible: root.view === "missing"
 
-        Body { text: "Omanero is installing the Monero wallet tools." }
-        Note { text: "A terminal opens if your password is needed. Only the wallet part is used. No blockchain is downloaded and no node runs on this computer." }
+        PanelActionButton {
+          visible: root.onPage
+          iconText: "\u{f0141}"
+          tooltipText: "Back (Esc)"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.goBack()
+        }
+        MoneroIcon {
+          visible: !root.onPage
+          size: Style.font.iconLarge
+          iconColor: root.view === "wallet" ? root.accent : root.foreground
+          strokeWidth: 1.9
+        }
+
+        // On home the wallet name, which opens the wallet list when there is more than one.
+        Item {
+          Layout.fillWidth: true
+          implicitHeight: titleRow.implicitHeight
+
+          Row {
+            id: titleRow
+            spacing: Style.spacing.sm
+            Text {
+              id: titleText
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.onPage ? ({ send: "Send", receive: "Receive", history: "History", plugins: "Tip authors" })[root.tab]
+                : root.view === "wallet" || root.view === "locked" ? (root.st.wallets.length > 1 ? root.st.wallet : "Monero")
+                : root.view === "settings" ? "Settings"
+                : root.view === "seed" ? "Your seed"
+                : root.view === "setup" ? (root.addingWallet ? "Add a wallet" : "Set up Monero")
+                : "Monero"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.title
+              font.bold: true
+            }
+            Glyph {
+              visible: root.canPickWallet && !root.onPage
+              anchors.verticalCenter: parent.verticalCenter
+              code: root.pickingWallet ? "\u{f0143}" : "\u{f0140}"
+              color: root.dim
+            }
+          }
+          MouseArea {
+            anchors.fill: titleRow
+            enabled: root.canPickWallet && !root.onPage
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: root.pickingWallet = !root.pickingWallet
+          }
+        }
+
+        PanelActionButton {
+          visible: root.view === "wallet"
+          iconText: "\u{f033e}"
+          tooltipText: "Lock (Shift+L)"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: if (root.service && !root.busy) root.service.lock()
+        }
+        PanelActionButton {
+          visible: root.view !== "loading" && root.view !== "missing" && root.view !== "seed"
+          iconText: root.showSettings ? "\u{f0156}" : "\u{f0493}"
+          tooltipText: root.showSettings ? "Close settings" : "Settings"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: {
+            if (root.showSettings) root.showSettings = false
+            else root.openSettings()
+          }
+        }
       }
 
-      // ---- Wallet list, under the header ----
+      Note {
+        visible: text !== ""
+        text: root.view === "setup" || root.view === "settings" ? Model.networkLine(root.st).replace(" via ", "\nvia ") : ""
+      }
+
+      // ---- Wallet list ----
       Column {
         width: parent.width
         spacing: Style.spacing.md
         visible: root.pickingWallet && root.canPickWallet
 
-        FieldLabel { text: "Switch to" }
         Flow {
           width: parent.width
           spacing: Style.spacing.md
@@ -781,6 +835,88 @@ Panel {
           }
         }
         Note { text: "Switching locks the open wallet. Each wallet has its own password." }
+      }
+
+      // ---- Wallet tools missing ----
+      Column {
+        width: parent.width
+        spacing: Style.spacing.lg
+        visible: root.view === "missing"
+
+        Body { text: "Omanero is installing the Monero wallet tools." }
+        Note { text: "A terminal opens if your password is needed. Only the wallet part is used. No blockchain is downloaded and no node runs on this computer." }
+      }
+
+      // ---- Locked ----
+      Column {
+        width: parent.width
+        spacing: Style.spacing.xxxl
+        visible: root.view === "locked"
+
+        Item { width: 1; height: Style.spacing.lg }
+
+        Rectangle {
+          anchors.horizontalCenter: parent.horizontalCenter
+          width: Style.space(56)
+          height: width
+          radius: width / 2
+          color: Util.alpha(root.accent, 0.12)
+          border.width: 1
+          border.color: Util.alpha(root.accent, 0.5)
+          Glyph {
+            anchors.centerIn: parent
+            code: "\u{f033e}"
+            color: root.accent
+            font.pixelSize: Style.font.display
+          }
+        }
+
+        Column {
+          width: parent.width
+          spacing: Style.spacing.sm
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: root.request ? "Unlock to pay " + Model.shortAddress(root.request.address)
+                + (root.request.amount !== "" ? " " + root.request.amount + " XMR" : "")
+              : root.st.page.length > 0 ? "Unlock to tip " + Model.tipNames(root.st.page)
+              : "Wallet locked"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.heading
+            font.bold: true
+          }
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            text: Model.networkLine(root.st)
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        GuardedTextField {
+          id: unlockField
+          width: parent.width
+          enabled: !root.busy
+          opacity: enabled ? 1 : 0.45
+          password: true
+          placeholderText: "Password"
+          foreground: root.foreground
+          accent: root.accent
+          onAccepted: root.submitUnlock()
+        }
+
+        PrimaryButton {
+          width: parent.width
+          text: root.busy && root.service && root.service.busyKind === "unlock" ? root.busyLine : "Unlock"
+          onClicked: root.submitUnlock()
+        }
       }
 
       // ---- Create or restore ----
@@ -868,6 +1004,10 @@ Panel {
             foreground: root.foreground
             accent: root.accent
             onAccepted: root.submitSetup()
+          }
+          CheckLine {
+            message: repeatPassField.text === "" ? "" : repeatPassField.text === newPassField.text ? "Passwords match" : "The two passwords do not match."
+            ok: repeatPassField.text === newPassField.text
           }
           Note { text: "Encrypts the wallet file on this computer. It is not the seed and cannot bring a lost wallet back." }
         }
@@ -968,511 +1108,674 @@ Panel {
         }
       }
 
-      // ---- Locked ----
-      Column {
+      // ---- Wallet: home and its pages ----
+      Item {
+        id: walletArea
         width: parent.width
-        spacing: Style.spacing.xxxl
-        visible: root.view === "locked"
-
-        Body {
-          visible: root.request !== null
-          text: root.request ? "Unlock to pay " + Model.shortAddress(root.request.address)
-            + (root.request.amount !== "" ? " " + root.request.amount + " XMR" : "") : ""
-        }
-
-        Body {
-          visible: root.request === null && root.st.page.length > 0
-          text: "Unlock to tip " + Model.tipNames(root.st.page)
-        }
-
-        Field {
-          label: Model.walletLabel(root.st) !== "" ? "Password for " + Model.walletLabel(root.st) : "Wallet password"
-          GuardedTextField {
-            id: unlockField
-            width: parent.width
-            enabled: !root.busy
-            opacity: enabled ? 1 : 0.45
-            password: true
-            foreground: root.foreground
-            accent: root.accent
-            onAccepted: root.submitUnlock()
-          }
-        }
-
-        PrimaryButton {
-          width: parent.width
-          text: root.busy && root.service && root.service.busyKind === "unlock" ? root.busyLine : "Unlock"
-          onClicked: root.submitUnlock()
-        }
-      }
-
-      // ---- Wallet ----
-      Column {
-        width: parent.width
-        spacing: Style.spacing.xxxl
+        height: walletPages.implicitHeight
         visible: root.view === "wallet"
 
-        // Tabs: plain words with an accent bar under the open one.
-        Item {
-          id: tabStrip
-          width: parent.width
-          height: tabRow.height + tabLine.height
-          readonly property var tabs: [
-            { value: "send", label: "Send" },
-            { value: "receive", label: "Receive" },
-            { value: "history", label: "History" },
-            { value: "plugins", label: "Authors" }
-          ]
-          readonly property Item currentTab: {
-            var n = tabRepeater.count
-            for (var i = 0; i < n; i++) {
-              if (tabStrip.tabs[i].value === root.tab) return tabRepeater.itemAt(i)
-            }
-            return null
-          }
-
-          Row {
-            id: tabRow
-            spacing: Style.spacing.huge + Style.spacing.md
-
-            Repeater {
-              id: tabRepeater
-              model: tabStrip.tabs
-
-              Item {
-                required property var modelData
-                required property int index
-                readonly property bool current: root.tab === modelData.value
-                width: tabLabel.implicitWidth
-                height: tabLabel.implicitHeight + Style.spacing.lg * 2
-
-                Text {
-                  id: tabLabel
-                  textFormat: Text.PlainText
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: modelData.label
-                  color: parent.current || tabMouse.containsMouse ? root.foreground : root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: parent.current
-                }
-                MouseArea {
-                  id: tabMouse
-                  anchors.fill: parent
-                  anchors.margins: -Style.spacing.md
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  enabled: !root.review
-                  onClicked: root.tab = modelData.value
-                }
-              }
-            }
-          }
-
-          Rectangle {
-            id: tabLine
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: Math.max(1, Style.spacing.hairline)
-            color: Util.alpha(root.foreground, 0.12)
-          }
-
-          Rectangle {
-            anchors.bottom: parent.bottom
-            height: Style.space(2)
-            x: tabStrip.currentTab ? tabStrip.currentTab.x : 0
-            width: tabStrip.currentTab ? tabStrip.currentTab.width : 0
-            color: root.accent
-            Behavior on x { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-            Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-          }
+        transform: Translate { id: pageShift }
+        ParallelAnimation {
+          id: pageIn
+          NumberAnimation { target: walletArea; property: "opacity"; from: 0.0; to: 1; duration: Style.duration(170); easing.type: Easing.OutCubic }
+          NumberAnimation { target: pageShift; property: "x"; from: root.tab === "home" ? -Style.space(10) : Style.space(10); to: 0; duration: Style.duration(170); easing.type: Easing.OutCubic }
         }
 
-        // -- Send: form
         Column {
+          id: walletPages
           width: parent.width
           spacing: Style.spacing.xxxl
-          visible: root.tab === "send" && !root.review && !root.receipt
 
+          // ---------------- Home ----------------
           Column {
             width: parent.width
-            spacing: Style.spacing.md
-            visible: root.request === null && root.st.page.length > 0
+            spacing: Style.spacing.xxxl
+            visible: root.tab === "home"
 
-            FieldLabel { text: "On the page in front" }
-            Flow {
+            // The balance card: the one loud thing on the panel.
+            Rectangle {
               width: parent.width
-              spacing: Style.spacing.md
-              Repeater {
-                model: root.st.page
-                PanelButton {
-                  required property var modelData
-                  text: "Tip " + Model.tipName(modelData)
-                  selected: root.pickedTip !== null && root.pickedTip.address === modelData.address
-                    && addressField.text === modelData.address
-                  onClicked: root.pickTip(modelData)
-                }
-              }
-            }
-            Note {
-              visible: root.pickedTip !== null && addressField.text === root.pickedTip.address
-              text: root.pickedTip ? Model.tipNote(root.pickedTip) : ""
-            }
-          }
-
-          Column {
-            width: parent.width
-            spacing: Style.spacing.md
-            visible: root.request !== null
-
-            FieldLabel { text: "From a payment link" }
-            Body {
-              visible: text !== ""
-              text: root.request ? [root.request.recipient, root.request.description].filter(function(s) { return s !== "" }).join(": ") : ""
-            }
-            Note { text: "Check the address against the profile it came from. A link can name any address." }
-          }
-
-          Column {
-            width: parent.width
-            spacing: Style.spacing.md
-
-            RowLayout {
-              width: parent.width
-              FieldLabel { text: "Pay to" }
-              Item { Layout.fillWidth: true }
-              LinkButton {
-                visible: root.request !== null || addressField.text !== "" || amountField.text !== ""
-                text: "Clear"
-                onClicked: {
-                  root.clearMessages()
-                  if (root.request !== null && root.service) root.service.dismissRequest()
-                  else root.resetSend()
-                }
-              }
-            }
-            GuardedTextField {
-              id: addressField
-              width: parent.width
-              placeholderText: "Monero address"
-              foreground: root.foreground
-              accent: root.accent
-            }
-          }
-
-          Column {
-            width: parent.width
-            spacing: Style.spacing.md
-
-            RowLayout {
-              width: parent.width
-              FieldLabel { text: "Amount" }
-              Item { Layout.fillWidth: true }
-              FieldLabel { text: "Spendable " + root.st.unlockedBalance + " XMR" }
-            }
-            RowLayout {
-              width: parent.width
-              spacing: Style.spacing.md
-
-              GuardedTextField {
-                id: amountField
-                Layout.fillWidth: true
-                placeholderText: "0.05"
-                foreground: root.foreground
-                accent: root.accent
-                onAccepted: root.submitReview()
-              }
-              PanelButton {
-                Layout.fillHeight: true
-                text: "Max"
-                selected: Model.isEverything(amountField.text)
-                onClicked: {
-                  root.clearMessages()
-                  amountField.text = Model.isEverything(amountField.text) ? "" : "all"
-                }
-              }
-            }
-            Note {
-              visible: Model.isEverything(amountField.text)
-              text: "Everything spendable. The network fee comes out of it."
-            }
-          }
-
-          PrimaryButton {
-            width: parent.width
-            text: root.busy && root.service && root.service.busyKind === "preview" ? root.busyLine : "Review payment"
-            onClicked: root.submitReview()
-          }
-        }
-
-        // -- Send: review, nothing has left the wallet yet
-        Column {
-          width: parent.width
-          spacing: Style.spacing.xxxl
-          visible: root.tab === "send" && root.review !== null
-
-          Rectangle {
-            width: parent.width
-            height: reviewCard.implicitHeight + Style.spacing.huge * 2
-            radius: Style.cornerRadius
-            color: Util.alpha(root.foreground, 0.05)
-            border.width: 1
-            border.color: Util.alpha(root.foreground, 0.1)
-
-            Column {
-              id: reviewCard
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.margins: Style.spacing.huge
-              spacing: Style.spacing.xxl
+              height: balanceCol.implicitHeight + Style.spacing.huge * 2
+              radius: Style.cornerRadius
+              color: Util.alpha(root.accent, 0.09)
+              border.width: 1
+              border.color: Util.alpha(root.accent, 0.3)
 
               Column {
-                width: parent.width
-                spacing: Style.spacing.xs
-                FieldLabel { text: root.review && root.review.everything ? "You are sending everything spendable" : "You are sending" }
+                id: balanceCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: Style.spacing.huge
+                spacing: Style.spacing.md
+
                 Row {
                   Text {
-                    id: reviewAmount
+                    id: wholeText
                     textFormat: Text.PlainText
-                    text: root.review ? root.review.amount : ""
+                    text: root.balance.whole
                     color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Math.round(Style.font.displayLarge * 1.3)
+                    font.bold: true
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    anchors.baseline: wholeText.baseline
+                    text: root.balance.fraction
+                    color: root.dim
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.display
                     font.bold: true
                   }
                   Text {
                     textFormat: Text.PlainText
-                    anchors.baseline: reviewAmount.baseline
-                    leftPadding: Style.spacing.md
+                    anchors.baseline: wholeText.baseline
+                    leftPadding: Style.spacing.lg
                     text: "XMR"
+                    color: root.accent
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.heading
+                    font.bold: true
+                  }
+                }
+
+                RowLayout {
+                  width: parent.width
+                  spacing: Style.spacing.lg
+
+                  Rectangle {
+                    id: toneDot
+                    implicitWidth: Style.space(7)
+                    implicitHeight: implicitWidth
+                    radius: width / 2
+                    color: root.tone === "ready" ? root.accent
+                      : root.tone === "offline" ? Commons.Color.urgent
+                      : root.dim
+                    SequentialAnimation on opacity {
+                      running: root.view === "wallet" && root.tone === "syncing" && root.opened && !Style.reduceMotion
+                      loops: Animation.Infinite
+                      onRunningChanged: if (!running) toneDot.opacity = 1
+                      NumberAnimation { to: 0.3; duration: 700; easing.type: Easing.InOutSine }
+                      NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                    }
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    text: Model.syncLine(root.st)
                     color: root.dim
                     font.family: root.fontFamily
-                    font.pixelSize: Style.font.title
+                    font.pixelSize: Style.font.bodySmall
+                    elide: Text.ElideRight
+                  }
+                  // Stagenet is play money; it is named wherever the balance is.
+                  Rectangle {
+                    visible: root.st.network === "stagenet"
+                    implicitWidth: stagenetText.implicitWidth + Style.spacing.lg * 2
+                    implicitHeight: stagenetText.implicitHeight + Style.spacing.xxs * 2
+                    radius: Style.cornerRadius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Commons.Color.urgent
+                    Text {
+                      id: stagenetText
+                      textFormat: Text.PlainText
+                      anchors.centerIn: parent
+                      text: "stagenet"
+                      color: Commons.Color.urgent
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  visible: root.pending !== ""
+                  width: parent.width
+                  wrapMode: Text.WordWrap
+                  text: root.st.unlockedBalance + " XMR spendable now, " + root.pending + " on the way"
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+            }
+
+            RowLayout {
+              width: parent.width
+              spacing: Style.spacing.lg
+              ActionTile {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                label: "Send"
+                code: "\u{f005d}"
+                filled: true
+                onClicked: root.tab = "send"
+              }
+              ActionTile {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                label: "Receive"
+                code: "\u{f0045}"
+                onClicked: root.tab = "receive"
+              }
+            }
+
+            // Something on the page in front, or a payment link, waiting to be paid.
+            Rectangle {
+              width: parent.width
+              visible: root.request !== null || root.st.page.length > 0
+              height: tipRow.implicitHeight + Style.spacing.xl * 2
+              radius: Style.cornerRadius
+              color: tipMouse.containsMouse ? Util.alpha(root.foreground, 0.08) : "transparent"
+              border.width: 1
+              border.color: Util.alpha(root.accent, 0.6)
+
+              RowLayout {
+                id: tipRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: Style.spacing.xxl
+                spacing: Style.spacing.xxl
+                Glyph { code: "\u{f02d1}"; color: root.accent }
+                Text {
+                  textFormat: Text.PlainText
+                  Layout.fillWidth: true
+                  elide: Text.ElideRight
+                  text: root.request ? "Pay " + (root.request.recipient || Model.shortAddress(root.request.address))
+                    + (root.request.amount !== "" ? " " + root.request.amount + " XMR" : "")
+                    : "Tip " + Model.tipNames(root.st.page)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                Glyph { code: "\u{f0142}"; color: root.dim }
+              }
+              MouseArea {
+                id: tipMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  root.tab = "send"
+                  if (root.request === null && root.st.page.length === 1) root.pickTip(root.st.page[0])
+                }
+              }
+            }
+
+            Column {
+              width: parent.width
+              spacing: 0
+
+              RowLayout {
+                width: parent.width
+                FieldLabel { text: "Recent" }
+                Item { Layout.fillWidth: true }
+                LinkButton {
+                  visible: root.historyRows.length > 0
+                  text: "All payments"
+                  onClicked: root.tab = "history"
+                }
+              }
+
+              Repeater {
+                model: root.historyRows.slice(0, 4)
+                Column {
+                  required property var modelData
+                  required property int index
+                  width: parent.width
+                  Hairline { visible: index > 0 }
+                  TransferRow { width: parent.width; row: modelData }
+                }
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                visible: root.historyRows.length === 0
+                topPadding: Style.spacing.lg
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: root.service && root.service.transfersLoaded
+                  ? "No payments yet. Receive shows your address and a QR code to share." : "Loading payments."
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+              }
+            }
+
+            Hairline {}
+
+            Item {
+              width: parent.width
+              height: authorsRow.implicitHeight
+              RowLayout {
+                id: authorsRow
+                width: parent.width
+                spacing: Style.spacing.xxl
+                Glyph { code: "\u{f02d5}"; color: authorsMouse.containsMouse ? root.foreground : root.dim }
+                Text {
+                  textFormat: Text.PlainText
+                  Layout.fillWidth: true
+                  text: "Tip the authors of your plugins and apps"
+                  color: authorsMouse.containsMouse ? root.foreground : root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                  elide: Text.ElideRight
+                }
+                Glyph { code: "\u{f0142}"; color: root.dim }
+              }
+              MouseArea {
+                id: authorsMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.tab = "plugins"
+              }
+            }
+          }
+
+          // ---------------- Send: form ----------------
+          Column {
+            width: parent.width
+            spacing: Style.spacing.xxxl
+            visible: root.tab === "send" && !root.review && !root.receipt
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.md
+              visible: root.request === null && root.st.page.length > 0
+
+              FieldLabel { text: "On the page in front" }
+              Flow {
+                width: parent.width
+                spacing: Style.spacing.md
+                Repeater {
+                  model: root.st.page
+                  PanelButton {
+                    required property var modelData
+                    text: "Tip " + Model.tipName(modelData)
+                    selected: root.pickedTip !== null && root.pickedTip.address === modelData.address
+                      && addressField.text === modelData.address
+                    onClicked: root.pickTip(modelData)
                   }
                 }
               }
+              Note {
+                visible: root.pickedTip !== null && addressField.text === root.pickedTip.address
+                text: root.pickedTip ? Model.tipNote(root.pickedTip) : ""
+              }
+            }
 
-              Column {
+            Column {
+              width: parent.width
+              spacing: Style.spacing.md
+              visible: root.request !== null
+
+              FieldLabel { text: "From a payment link" }
+              Body {
+                visible: text !== ""
+                text: root.request ? [root.request.recipient, root.request.description].filter(function(s) { return s !== "" }).join(": ") : ""
+              }
+              Note { text: "Check the address against the profile it came from. A link can name any address." }
+            }
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.md
+
+              RowLayout {
+                width: parent.width
+                FieldLabel { text: "Pay to" }
+                Item { Layout.fillWidth: true }
+                LinkButton {
+                  visible: root.request !== null || addressField.text !== "" || amountField.text !== ""
+                  text: "Clear"
+                  onClicked: {
+                    root.clearMessages()
+                    if (root.request !== null && root.service) root.service.dismissRequest()
+                    else root.resetSend()
+                  }
+                }
+              }
+              GuardedTextField {
+                id: addressField
+                width: parent.width
+                placeholderText: "Monero address"
+                foreground: root.foreground
+                accent: root.accent
+              }
+              CheckLine {
+                readonly property var check: Model.addressCheck(addressField.text, root.st.network)
+                message: check.text
+                ok: check.ok
+              }
+            }
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.md
+
+              RowLayout {
+                width: parent.width
+                FieldLabel { text: "Amount" }
+                Item { Layout.fillWidth: true }
+                FieldLabel { text: root.st.unlockedBalance + " XMR spendable" }
+              }
+              RowLayout {
                 width: parent.width
                 spacing: Style.spacing.md
-                FieldLabel { text: "To" }
-                AddressBlock { address: root.review ? root.review.address : "" }
-              }
 
-              Hairline {}
-
-              Column {
-                width: parent.width
-                spacing: Style.spacing.lg
-                KeyValue { name: "Network fee"; value: root.review ? root.review.fee + " XMR" : "" }
-                KeyValue {
-                  visible: root.review !== null && root.review.transactions > 1
-                  name: "Transactions"
-                  value: root.review ? String(root.review.transactions) : ""
+                GuardedTextField {
+                  id: amountField
+                  Layout.fillWidth: true
+                  placeholderText: "0.00"
+                  font.pixelSize: Style.font.heading
+                  font.bold: true
+                  foreground: root.foreground
+                  accent: root.accent
+                  onAccepted: root.submitReview()
                 }
-                KeyValue { name: "Total"; strong: true; value: root.review ? root.review.total + " XMR" : "" }
+                PanelButton {
+                  Layout.fillHeight: true
+                  text: "Max"
+                  selected: Model.isEverything(amountField.text)
+                  onClicked: {
+                    root.clearMessages()
+                    amountField.text = Model.isEverything(amountField.text) ? "" : "all"
+                  }
+                }
+              }
+              CheckLine {
+                message: Model.isEverything(amountField.text)
+                  ? "Everything spendable. The network fee comes out of it."
+                  : Model.amountCheck(amountField.text, root.st.unlockedBalance)
+                ok: Model.isEverything(amountField.text)
               }
             }
-          }
 
-          Note {
-            text: (root.review && root.review.everything && Model.sweepLeftover(root.st) !== ""
-              ? Model.sweepLeftover(root.st) + " " : "")
-              + "A Monero payment cannot be reversed. Check the first and last groups of the address."
-          }
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.spacing.lg
-
-            PanelButton {
-              Layout.fillHeight: true
-              text: "Back"
-              onClicked: if (root.service) root.service.cancelReview()
-            }
             PrimaryButton {
-              Layout.fillWidth: true
-              text: root.busy && root.service && root.service.busyKind === "relay" ? root.busyLine
-                : root.review ? "Send " + root.review.amount + " XMR" : "Send"
-              onClicked: if (root.service && !root.busy) root.service.relay()
+              width: parent.width
+              text: root.busy && root.service && root.service.busyKind === "preview" ? root.busyLine : "Review payment"
+              onClicked: root.submitReview()
             }
           }
-        }
 
-        // -- Send: done
-        Column {
-          width: parent.width
-          spacing: Style.spacing.xxxl
-          visible: root.tab === "send" && root.receipt !== null && !root.review
-
+          // ---------------- Send: review, nothing has left the wallet yet ----------------
           Column {
             width: parent.width
-            spacing: Style.spacing.xs
-            FieldLabel {
-              text: root.receipt && root.receipt.transactions > 1
-                ? "Sent in " + root.receipt.transactions + " transactions" : "Sent"
+            spacing: Style.spacing.xxxl
+            visible: root.tab === "send" && root.review !== null
+
+            Rectangle {
+              width: parent.width
+              height: reviewCard.implicitHeight + Style.spacing.huge * 2
+              radius: Style.cornerRadius
+              color: Util.alpha(root.foreground, 0.05)
+              border.width: 1
+              border.color: Util.alpha(root.foreground, 0.1)
+
+              Column {
+                id: reviewCard
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: Style.spacing.huge
+                spacing: Style.spacing.xxl
+
+                Column {
+                  width: parent.width
+                  spacing: Style.spacing.xs
+                  FieldLabel { text: root.review && root.review.everything ? "You are sending everything spendable" : "You are sending" }
+                  Row {
+                    Text {
+                      id: reviewAmount
+                      textFormat: Text.PlainText
+                      text: root.review ? root.review.amount : ""
+                      color: root.foreground
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.displayLarge
+                      font.bold: true
+                    }
+                    Text {
+                      textFormat: Text.PlainText
+                      anchors.baseline: reviewAmount.baseline
+                      leftPadding: Style.spacing.md
+                      text: "XMR"
+                      color: root.accent
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.title
+                      font.bold: true
+                    }
+                  }
+                }
+
+                Column {
+                  width: parent.width
+                  spacing: Style.spacing.md
+                  FieldLabel { text: "To" }
+                  AddressBlock { address: root.review ? root.review.address : "" }
+                }
+
+                Hairline {}
+
+                Column {
+                  width: parent.width
+                  spacing: Style.spacing.lg
+                  KeyValue { name: "Network fee"; value: root.review ? root.review.fee + " XMR" : "" }
+                  KeyValue {
+                    visible: root.review !== null && root.review.transactions > 1
+                    name: "Transactions"
+                    value: root.review ? String(root.review.transactions) : ""
+                  }
+                  KeyValue { name: "Total"; strong: true; value: root.review ? root.review.total + " XMR" : "" }
+                }
+              }
             }
-            Row {
+
+            Note {
+              text: (root.review && root.review.everything && Model.sweepLeftover(root.st) !== ""
+                ? Model.sweepLeftover(root.st) + " " : "")
+                + "A Monero payment cannot be reversed. Check the first and last groups of the address."
+            }
+
+            RowLayout {
+              width: parent.width
+              spacing: Style.spacing.lg
+
+              PanelButton {
+                Layout.fillHeight: true
+                text: "Back"
+                onClicked: if (root.service) root.service.cancelReview()
+              }
+              PrimaryButton {
+                Layout.fillWidth: true
+                text: root.busy && root.service && root.service.busyKind === "relay" ? root.busyLine
+                  : root.review ? "Send " + root.review.amount + " XMR" : "Send"
+                onClicked: if (root.service && !root.busy) root.service.relay()
+              }
+            }
+          }
+
+          // ---------------- Send: done ----------------
+          Column {
+            width: parent.width
+            spacing: Style.spacing.xxxl
+            visible: root.tab === "send" && root.receipt !== null && !root.review
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.lg
+
+              Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Style.space(56)
+                height: width
+                radius: width / 2
+                color: Util.alpha(root.accent, 0.14)
+                Glyph {
+                  anchors.centerIn: parent
+                  code: "\u{f012c}"
+                  color: root.accent
+                  font.pixelSize: Style.font.display
+                }
+              }
               Text {
-                id: sentAmount
                 textFormat: Text.PlainText
-                text: root.receipt ? root.receipt.amount : ""
-                color: root.accent
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: root.receipt ? root.receipt.amount + " XMR sent" : ""
+                color: root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.display
                 font.bold: true
               }
               Text {
                 textFormat: Text.PlainText
-                anchors.baseline: sentAmount.baseline
-                leftPadding: Style.spacing.md
-                text: "XMR"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: (root.receipt && root.receipt.transactions > 1 ? "In " + root.receipt.transactions + " transactions. " : "")
+                  + "Confirmed after the next block, about two minutes."
                 color: root.dim
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.title
+                font.pixelSize: Style.font.bodySmall
               }
             }
-          }
 
-          Column {
-            width: parent.width
-            spacing: Style.spacing.md
-            visible: txFlow.groups.length > 0
-
-            RowLayout {
+            Column {
               width: parent.width
-              FieldLabel { text: "Transaction id" }
-              Item { Layout.fillWidth: true }
-              LinkButton {
-                text: root.copiedTx ? "Copied" : "Copy"
-                onClicked: {
-                  // Only a 64-character hex id gets this far; see Model.txGroups.
-                  Util.execArgv(["wl-copy", "--", txFlow.groups.join("")])
-                  root.copiedTx = true
+              spacing: Style.spacing.md
+              visible: txFlow.groups.length > 0
+
+              RowLayout {
+                width: parent.width
+                FieldLabel { text: "Transaction id" }
+                Item { Layout.fillWidth: true }
+                LinkButton {
+                  text: root.copiedTx ? "Copied" : "Copy"
+                  onClicked: {
+                    // Only a 64-character hex id gets this far; see Model.txGroups.
+                    Util.execArgv(["wl-copy", "--", txFlow.groups.join("")])
+                    root.copiedTx = true
+                  }
+                }
+              }
+              Flow {
+                id: txFlow
+                readonly property var groups: Model.txGroups(root.receipt ? root.receipt.txHash : "")
+                width: parent.width
+                spacing: Style.spacing.md
+                Repeater {
+                  model: txFlow.groups
+                  Text {
+                    required property string modelData
+                    textFormat: Text.PlainText
+                    text: modelData
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.bodySmall
+                  }
                 }
               }
             }
-            Flow {
-              id: txFlow
-              readonly property var groups: Model.txGroups(root.receipt ? root.receipt.txHash : "")
+
+            PrimaryButton {
               width: parent.width
-              spacing: Style.spacing.md
-              Repeater {
-                model: txFlow.groups
-                Text {
-                  required property string modelData
-                  textFormat: Text.PlainText
-                  text: modelData
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.bodySmall
-                }
-              }
+              text: "Done"
+              onClicked: root.goBack()
             }
           }
 
-          Note { text: "It shows in History now and is confirmed after the next block, about two minutes." }
-
-          PrimaryButton {
-            width: parent.width
-            text: "Done"
-            onClicked: if (root.service) root.service.clearReceipt()
-          }
-        }
-
-        // -- Receive
-        Column {
-          width: parent.width
-          spacing: Style.spacing.xxxl
-          visible: root.tab === "receive"
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.spacing.md
-
-            Dropdown {
-              id: receivePicker
-              visible: root.st.subaddresses.length > 0
-              Layout.fillWidth: true
-              showLabel: false
-              options: root.receiveOptions
-              value: String(root.receiveIndex)
-              foreground: root.foreground
-              accent: root.accent
-              fontFamily: root.fontFamily
-              onChanged: function(value) {
-                root.pickReceive(parseInt(value, 10) || 0)
-                // Picking writes value directly, which drops the binding.
-                receivePicker.value = Qt.binding(function() { return String(root.receiveIndex) })
-              }
-            }
-            Text {
-              textFormat: Text.PlainText
-              visible: root.st.subaddresses.length === 0
-              Layout.fillWidth: true
-              text: "Main address"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.body
-              font.bold: true
-            }
-            PanelButton {
-              visible: root.st.subaddresses.length < 50
-              Layout.fillHeight: true
-              text: root.addingAddress ? "Cancel" : "New address"
-              onClicked: {
-                root.clearMessages()
-                labelField.text = ""
-                root.addingAddress = !root.addingAddress
-                if (root.addingAddress) labelField.forceActiveFocus()
-                else keyCatcher.forceActiveFocus()
-              }
-            }
-          }
-
+          // ---------------- Receive ----------------
           Column {
-            width: parent.width
-            spacing: Style.spacing.md
-            visible: root.addingAddress && root.st.subaddresses.length < 50
-
-            RowLayout {
-              width: parent.width
-              spacing: Style.spacing.md
-              GuardedTextField {
-                id: labelField
-                Layout.fillWidth: true
-                enabled: !root.busy
-                opacity: enabled ? 1 : 0.45
-                maximumLength: 40
-                placeholderText: "Label, optional: X tips"
-                foreground: root.foreground
-                accent: root.accent
-                onAccepted: root.makeAddress()
-              }
-              PrimaryButton {
-                Layout.fillHeight: true
-                text: root.busy && root.service && root.service.busyKind === "address" ? root.busyLine : "Make"
-                onClicked: root.makeAddress()
-              }
-            }
-            Note { text: "A subaddress pays into the same balance. Someone who pays two of your addresses cannot tell they are the same wallet, so give each place its own." }
-          }
-
-          RowLayout {
             width: parent.width
             spacing: Style.spacing.xxxl
+            visible: root.tab === "receive"
 
-            // Each module is a whole number of pixels so the code stays crisp.
-            // The white card is a fixed size, so it does not jump while a new
-            // code is drawn; the old one stays, dimmed, until then.
+            RowLayout {
+              width: parent.width
+              spacing: Style.spacing.md
+
+              Dropdown {
+                id: receivePicker
+                visible: root.st.subaddresses.length > 0
+                Layout.fillWidth: true
+                showLabel: false
+                options: root.receiveOptions
+                value: String(root.receiveIndex)
+                foreground: root.foreground
+                accent: root.accent
+                fontFamily: root.fontFamily
+                onChanged: function(value) {
+                  root.pickReceive(parseInt(value, 10) || 0)
+                  // Picking writes value directly, which drops the binding.
+                  receivePicker.value = Qt.binding(function() { return String(root.receiveIndex) })
+                }
+              }
+              Text {
+                textFormat: Text.PlainText
+                visible: root.st.subaddresses.length === 0
+                Layout.fillWidth: true
+                text: "Main address"
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+              PanelButton {
+                visible: root.st.subaddresses.length < 50
+                Layout.fillHeight: true
+                text: root.addingAddress ? "Cancel" : "New address"
+                onClicked: {
+                  root.clearMessages()
+                  labelField.text = ""
+                  root.addingAddress = !root.addingAddress
+                  if (root.addingAddress) labelField.forceActiveFocus()
+                  else keyCatcher.forceActiveFocus()
+                }
+              }
+            }
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.md
+              visible: root.addingAddress && root.st.subaddresses.length < 50
+
+              RowLayout {
+                width: parent.width
+                spacing: Style.spacing.md
+                GuardedTextField {
+                  id: labelField
+                  Layout.fillWidth: true
+                  enabled: !root.busy
+                  opacity: enabled ? 1 : 0.45
+                  maximumLength: 40
+                  placeholderText: "Label, optional: X tips"
+                  foreground: root.foreground
+                  accent: root.accent
+                  onAccepted: root.makeAddress()
+                }
+                PrimaryButton {
+                  Layout.fillHeight: true
+                  text: root.busy && root.service && root.service.busyKind === "address" ? root.busyLine : "Make"
+                  onClicked: root.makeAddress()
+                }
+              }
+              Note { text: "A subaddress pays into the same balance. Someone who pays two of your addresses cannot tell they are the same wallet, so give each place its own." }
+            }
+
+            // The code centred on its white card, the address under it.
             Rectangle {
               id: qrCard
               readonly property int size: root.qr ? root.qr.size : 0
-              readonly property int moduleSize: size > 0 ? Math.max(3, Math.floor(Style.space(172) / size)) : 0
-              Layout.alignment: Qt.AlignTop
-              Layout.preferredWidth: Math.max(Style.space(172), size * moduleSize)
-              Layout.preferredHeight: Layout.preferredWidth
+              readonly property int moduleSize: size > 0 ? Math.max(3, Math.floor(Style.space(196) / size)) : 0
+              anchors.horizontalCenter: parent.horizontalCenter
+              width: Math.max(Style.space(196), size * moduleSize)
+              height: width
               color: size > 0 ? "white" : Util.alpha(root.foreground, 0.05)
               radius: Style.cornerRadius
 
@@ -1508,241 +1811,222 @@ Panel {
               }
             }
 
-            ColumnLayout {
-              Layout.fillWidth: true
-              Layout.alignment: Qt.AlignTop
-              spacing: Style.spacing.xxl
-
+            Item {
+              width: parent.width
+              height: receiveBlock.implicitHeight
               AddressBlock {
-                Layout.fillWidth: true
+                id: receiveBlock
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, Style.space(330))
                 address: root.receiveAddress
-                fontSize: Style.font.bodySmall
-              }
-
-              Flow {
-                Layout.fillWidth: true
-                spacing: Style.spacing.md
-
-                PanelButton {
-                  text: root.copied ? "Copied" : "Copy address"
-                  enabled: root.receiveAddress !== ""
-                  onClicked: {
-                    // The address is re-checked by Model.address and passed as one argument.
-                    Util.execArgv(["wl-copy", "--", root.receiveAddress])
-                    root.copied = true
-                  }
-                }
-                PanelButton {
-                  visible: root.receiveLink !== "" && root.askedAmount !== ""
-                  text: root.copiedLink ? "Copied" : "Copy link"
-                  onClicked: {
-                    Util.execArgv(["wl-copy", "--", root.receiveLink])
-                    root.copiedLink = true
-                  }
-                }
               }
             }
-          }
-
-          Column {
-            width: parent.width
-            spacing: Style.spacing.md
 
             RowLayout {
               width: parent.width
               spacing: Style.spacing.lg
-              FieldLabel { text: "Ask for an amount" }
-              Item { Layout.fillWidth: true }
-              GuardedTextField {
-                id: qrAmountField
-                Layout.preferredWidth: Style.space(130)
-                placeholderText: "optional"
-                foreground: root.foreground
-                accent: root.accent
+
+              PrimaryButton {
+                Layout.fillWidth: true
+                text: root.copied ? "Copied" : "Copy address"
+                enabled: root.receiveAddress !== "" && !root.busy
+                onClicked: {
+                  // The address is re-checked by Model.address and passed as one argument.
+                  Util.execArgv(["wl-copy", "--", root.receiveAddress])
+                  root.copied = true
+                }
               }
-              FieldLabel { text: "XMR" }
+              PanelButton {
+                visible: root.receiveLink !== "" && root.askedAmount !== ""
+                Layout.fillHeight: true
+                text: root.copiedLink ? "Copied" : "Copy link"
+                onClicked: {
+                  Util.execArgv(["wl-copy", "--", root.receiveLink])
+                  root.copiedLink = true
+                }
+              }
             }
-            Note {
-              text: root.askedAmount === null
-                ? "Write the amount with a dot for decimals, for example 0.05."
-                : root.askedAmount !== ""
-                ? "The code and Copy link carry this amount. The payer can still change it."
-                : "Money sent here shows up after the next block, about two minutes."
-            }
-          }
 
-          Note {
-            visible: root.st.subaddresses.length >= 50
-            text: "This wallet has 50 subaddresses, the most omanero makes, so a restore from the seed always finds them."
-          }
-        }
-
-        // -- History
-        Column {
-          width: parent.width
-          spacing: Style.spacing.lg
-          visible: root.tab === "history"
-
-          ListView {
-            id: historyList
-            width: parent.width
-            height: Math.min(contentHeight, Style.space(380))
-            visible: count > 0
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-            model: root.historyRows
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-            delegate: Item {
-              required property var modelData
-              required property int index
-              width: historyList.width
-              implicitHeight: historyRow.implicitHeight + Style.spacing.xxl * 2
-
-              Hairline { visible: index > 0; anchors.top: parent.top }
+            Column {
+              width: parent.width
+              spacing: Style.spacing.md
 
               RowLayout {
-                id: historyRow
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.spacing.xxl
-
-                Column {
-                  Layout.fillWidth: true
-                  spacing: Style.spacing.xs
-                  Text {
-                    textFormat: Text.PlainText
-                    width: parent.width
-                    text: modelData.label
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    elide: Text.ElideRight
-                  }
-                  FieldLabel {
-                    width: parent.width
-                    visible: text !== ""
-                    text: modelData.subtitle
-                    elide: Text.ElideRight
-                  }
+                width: parent.width
+                spacing: Style.spacing.lg
+                FieldLabel { text: "Ask for an amount" }
+                Item { Layout.fillWidth: true }
+                GuardedTextField {
+                  id: qrAmountField
+                  Layout.preferredWidth: Style.space(130)
+                  placeholderText: "optional"
+                  foreground: root.foreground
+                  accent: root.accent
                 }
-                Column {
-                  spacing: Style.spacing.xs
-                  Text {
-                    textFormat: Text.PlainText
-                    anchors.right: parent.right
-                    text: modelData.title
-                    color: modelData.incoming ? root.accent : root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    font.bold: true
-                  }
-                  Text {
-                    textFormat: Text.PlainText
-                    anchors.right: parent.right
-                    text: modelData.right
-                    color: modelData.waiting ? root.foreground : root.dim
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                  }
-                }
+                FieldLabel { text: "XMR" }
               }
+              Note {
+                text: root.askedAmount === null
+                  ? "Write the amount with a dot for decimals, for example 0.05."
+                  : root.askedAmount !== ""
+                  ? "The code and Copy link carry this amount. The payer can still change it."
+                  : "Money sent here shows up after the next block, about two minutes."
+              }
+            }
+
+            Note {
+              visible: root.st.subaddresses.length >= 50
+              text: "This wallet has 50 subaddresses, the most omanero makes, so a restore from the seed always finds them."
             }
           }
 
+          // ---------------- History ----------------
           Column {
             width: parent.width
-            spacing: Style.spacing.xxl
-            visible: historyList.count === 0
+            spacing: Style.spacing.lg
+            visible: root.tab === "history"
 
-            Body {
-              color: root.dim
-              text: root.service && root.service.transfersLoaded ? "No payments yet." : "Loading payments."
+            ListView {
+              id: historyList
+              width: parent.width
+              height: Math.min(contentHeight, Style.space(460))
+              visible: count > 0
+              clip: true
+              boundsBehavior: Flickable.StopAtBounds
+              interactive: contentHeight > height
+              model: root.historyRows
+              ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+              section.property: "day"
+              section.delegate: Text {
+                required property string section
+                textFormat: Text.PlainText
+                width: historyList.width
+                topPadding: Style.spacing.xl
+                bottomPadding: Style.spacing.xs
+                text: section
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+
+              delegate: TransferRow {
+                required property var modelData
+                width: historyList.width
+                row: modelData
+              }
             }
-            PanelButton {
-              visible: root.service !== null && root.service.transfersLoaded
-              text: "Show my address"
-              onClicked: root.tab = "receive"
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.xxl
+              visible: historyList.count === 0
+
+              Body {
+                color: root.dim
+                text: root.service && root.service.transfersLoaded ? "No payments yet." : "Loading payments."
+              }
+              PanelButton {
+                visible: root.service !== null && root.service.transfersLoaded
+                text: "Show my address"
+                onClicked: root.tab = "receive"
+              }
             }
-          }
 
-          RowLayout {
-            width: parent.width
-            Item { Layout.fillWidth: true }
-            LinkButton {
-              text: "Refresh"
-              onClicked: if (root.service) root.service.loadHistory()
-            }
-          }
-        }
-
-        // -- Authors: tip the authors of the plugins and apps that are installed
-        Column {
-          width: parent.width
-          spacing: Style.spacing.lg
-          visible: root.tab === "plugins"
-
-          ListView {
-            id: pluginList
-            width: parent.width
-            height: Math.min(contentHeight, Style.space(380))
-            visible: count > 0
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-            model: root.service ? root.service.plugins : []
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-            delegate: Item {
-              required property var modelData
-              required property int index
-              width: pluginList.width
-              implicitHeight: pluginRow.implicitHeight + Style.spacing.xxl * 2
-
-              Hairline { visible: index > 0; anchors.top: parent.top }
-
-              RowLayout {
-                id: pluginRow
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.spacing.xxl
-
-                Column {
-                  Layout.fillWidth: true
-                  spacing: Style.spacing.xs
-                  Text {
-                    textFormat: Text.PlainText
-                    width: parent.width
-                    text: modelData.name
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    elide: Text.ElideRight
-                  }
-                  FieldLabel {
-                    width: parent.width
-                    text: Model.pluginSubtitle(modelData)
-                    elide: Text.ElideMiddle
-                  }
-                }
-                PanelButton {
-                  text: "Tip"
-                  onClicked: root.pickPlugin(modelData)
-                }
+            RowLayout {
+              width: parent.width
+              Item { Layout.fillWidth: true }
+              LinkButton {
+                text: "Refresh"
+                onClicked: if (root.service) root.service.loadHistory()
               }
             }
           }
 
-          Body {
-            visible: pluginList.count === 0
-            color: root.dim
-            text: root.service && root.service.pluginsLoaded
-              ? "None of your installed plugins or apps lists a Monero address yet." : "Loading."
+          // ---------------- Authors ----------------
+          Column {
+            width: parent.width
+            spacing: Style.spacing.lg
+            visible: root.tab === "plugins"
+
+            Note { text: "Plugins and apps you have installed that list a Monero address for their author." }
+
+            ListView {
+              id: pluginList
+              width: parent.width
+              height: Math.min(contentHeight, Style.space(420))
+              visible: count > 0
+              clip: true
+              boundsBehavior: Flickable.StopAtBounds
+              interactive: contentHeight > height
+              model: root.service ? root.service.plugins : []
+              ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+              delegate: Item {
+                required property var modelData
+                required property int index
+                width: pluginList.width
+                implicitHeight: pluginRow.implicitHeight + Style.spacing.xl * 2
+
+                Hairline { visible: index > 0; anchors.top: parent.top }
+
+                RowLayout {
+                  id: pluginRow
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: Style.spacing.xxl
+
+                  Rectangle {
+                    implicitWidth: Style.space(28)
+                    implicitHeight: implicitWidth
+                    radius: Style.cornerRadius
+                    color: Util.alpha(root.foreground, 0.08)
+                    Text {
+                      textFormat: Text.PlainText
+                      anchors.centerIn: parent
+                      text: String(modelData.name).charAt(0).toUpperCase()
+                      color: root.foreground
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.body
+                      font.bold: true
+                    }
+                  }
+                  Column {
+                    Layout.fillWidth: true
+                    spacing: Style.spacing.xs
+                    Text {
+                      textFormat: Text.PlainText
+                      width: parent.width
+                      text: modelData.name
+                      color: root.foreground
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.body
+                      elide: Text.ElideRight
+                    }
+                    FieldLabel {
+                      width: parent.width
+                      text: Model.pluginSubtitle(modelData)
+                      elide: Text.ElideMiddle
+                    }
+                  }
+                  PanelButton {
+                    text: "Tip"
+                    onClicked: root.pickPlugin(modelData)
+                  }
+                }
+              }
+            }
+
+            Body {
+              visible: pluginList.count === 0
+              color: root.dim
+              text: root.service && root.service.pluginsLoaded
+                ? "None of your installed plugins or apps lists a Monero address yet." : "Loading."
+            }
+            Note { text: "Plugins list an address in manifest.json, apps in their AppStream file. The README explains both." }
           }
-          Note { text: "Plugins list an address in manifest.json, apps in their AppStream file. The README explains both." }
         }
       }
 

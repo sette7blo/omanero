@@ -8,16 +8,21 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The panel is redesigned. The balance leads the header, with a status dot for synced,
-  syncing or node unreachable, and money still waiting for confirmations under it.
-  Each screen has one filled main button; tabs are plain words with an underline.
-- Send: Max sits beside the amount and spendable money beside its label. The review
-  shows the amount large and the address in groups of four, its first and last groups
-  bright for comparing, with fee and total aligned.
-- Receive: the QR code is always shown, beside the address. Subaddresses are picked
-  from a list instead of a row of buttons, and New address opens the label field.
-- The seed is shown as a numbered grid. History and Authors are aligned rows; incoming
-  amounts are in the accent color. A sent transaction's id can be copied.
+- The panel is redesigned around a home screen: the balance on a card, with a status
+  dot for synced, syncing or node unreachable and what is still on the way; big Send
+  and Receive buttons; the last four payments; a link to tip plugin authors. A tip
+  found on the page in front, or a payment link, shows on home as one row.
+- Send, Receive, History and Tip authors are pages with a back button. Esc and 0 go
+  back home; 1 to 4 still open the pages.
+- Send checks while you type: what kind of address it is, or why it will not do, and
+  an amount above what you can spend. Max sits beside the amount.
+- The review shows the amount large and the address in groups of four, its first and
+  last groups bright for comparing, with fee and total aligned.
+- Receive always shows the QR code, with the address under it and Copy address as the
+  main button. Subaddresses are picked from a list, and New address opens the label field.
+- History is grouped by day, with a mark for money in and out. The seed is shown as a
+  numbered grid. The locked screen and the sent screen are laid out around one icon.
+- A sent transaction's id can be copied.
 
 ### Fixed
 
