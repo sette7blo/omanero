@@ -475,6 +475,85 @@ function timeAgo(seconds, nowMs) {
 }
 
 // An incoming payment to a subaddress says which one, by label when it has one.
+// The balance split for the header: whole part and ".fraction" ("" when none).
+function balanceParts(value) {
+  var s = amount(value)
+  var dot = s.indexOf(".")
+  return dot === -1 ? { whole: s, fraction: "" } : { whole: s.slice(0, dot), fraction: s.slice(dot) }
+}
+
+// What the balance has that cannot be spent yet, "" when nothing.
+function pendingAmount(st) {
+  if (!st || st.balance === st.unlockedBalance) return ""
+  return subtractXmr(st.balance, st.unlockedBalance)
+}
+
+// ready | syncing | offline, for the dot beside the sync line.
+function syncTone(st) {
+  if (!st || !st.unlocked) return "syncing"
+  if (!st.busy && !st.nodeReachable) return "offline"
+  return st.synced && !st.busy ? "ready" : "syncing"
+}
+
+// An address in groups of four, the way the panel lays it out to be compared.
+function addressGroups(value) {
+  var s = address(String(value || "").replace(/\s+/g, ""))
+  return s ? s.match(/.{1,4}/g) : []
+}
+
+// A transaction id in groups of eight; only hex gets through.
+function txGroups(value) {
+  var s = String(value || "")
+  return /^[0-9a-f]{64}$/.test(s) ? s.match(/.{8}/g) : []
+}
+
+function seedWords(seed) {
+  var s = String(seed || "").replace(/^\s+|\s+$/g, "")
+  return s === "" ? [] : s.split(/\s+/)
+}
+
+// What the Send page says under the address while it is typed. An address
+// still being typed gets no word; a finished one is named, never "verified":
+// the wallet service checks the checksum when the payment is built.
+function addressCheck(to, network) {
+  var a = String(to || "").replace(/\s+/g, "")
+  if (a === "") return { ok: false, text: "" }
+  if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(a) || a.length > 106) return { ok: false, text: "That is not a Monero address." }
+  if (!ADDRESS_RE.test(a)) return { ok: false, text: a.length < 95 ? "" : "That is not a Monero address." }
+  var main = network === "stagenet" ? "5" : "4"
+  var sub = network === "stagenet" ? "7" : "8"
+  var head = a.charAt(0)
+  if (head !== main && head !== sub) return { ok: false, text: "That address is for another network." }
+  var net = network === "stagenet" ? "Stagenet" : "Mainnet"
+  var kind = a.length === 106 ? "integrated address" : head === sub ? "subaddress" : "address"
+  return { ok: true, text: net + " " + kind }
+}
+
+// What the Send page says under the amount while it is typed.
+function amountCheck(value, spendable) {
+  var v = String(value || "").replace(/\s+/g, "")
+  if (v === "" || isEverything(v)) return ""
+  if (!/^\d{1,9}(\.\d{0,12})?$/.test(v)) return "Write the amount with a dot for decimals, for example 0.05."
+  if (/\.$/.test(v)) return ""
+  if (!(Number(v) > 0)) return ""
+  if (subtractXmr(v, spendable) !== "") return "More than the " + spendable + " XMR you can spend now."
+  return ""
+}
+
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+// The day heading a payment is listed under, in local time.
+function dayLabel(seconds, nowMs) {
+  if (!(seconds > 0)) return "Pending"
+  var d = new Date(seconds * 1000)
+  var now = new Date(nowMs)
+  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  var t = d.getTime()
+  if (t >= start) return "Today"
+  if (t >= start - 86400000) return "Yesterday"
+  return d.getDate() + " " + MONTHS[d.getMonth()] + (d.getFullYear() !== now.getFullYear() ? " " + d.getFullYear() : "")
+}
+
 function transferRows(transfers, nowMs, subaddresses) {
   var rows = []
   var list = transfers || []
@@ -485,10 +564,13 @@ function transferRows(transfers, nowMs, subaddresses) {
     var to = ""
     if (t.incoming && t.subaddress > 0) {
       var sub = subaddressAt(subaddresses, t.subaddress)
-      to = "To " + (sub ? subaddressName(sub) : "subaddress " + t.subaddress)
+      to = "To " + (sub && sub.label !== "" ? sub.label : "subaddress " + t.subaddress)
     }
     rows.push({
       title: (t.incoming ? "+" : "-") + t.amount + " XMR",
+      label: t.incoming ? (waiting ? "Receiving" : "Received") : (waiting ? "Sending" : "Sent"),
+      amountText: (t.incoming ? "+" : "\u2212") + t.amount,
+      day: waiting && !(t.timestamp > 0) ? "Pending" : dayLabel(t.timestamp, nowMs),
       subtitle: to !== "" && when !== "" ? to + ", " + when : (to || when),
       right: waiting ? "Waiting for a block"
         : (t.confirmations < 10 ? plural(t.confirmations, "confirmation", "confirmations") : "Confirmed"),
@@ -509,6 +591,8 @@ if (typeof module !== "undefined" && module.exports) {
     tabForKey: tabForKey, nextTab: nextTab, walletNameProblem: walletNameProblem,
     passwordProblem: passwordProblem, seedProblem: seedProblem, sendProblem: sendProblem,
     timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr, qrAmount: qrAmount, paymentLink: paymentLink,
-    parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt
+    parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt,
+    balanceParts: balanceParts, pendingAmount: pendingAmount, syncTone: syncTone, addressGroups: addressGroups,
+    txGroups: txGroups, seedWords: seedWords, addressCheck: addressCheck, amountCheck: amountCheck, dayLabel: dayLabel
   }
 }

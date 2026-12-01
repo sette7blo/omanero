@@ -6,6 +6,28 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The panel is redesigned around a home screen: the balance on a card, with a status
+  dot for synced, syncing or node unreachable and what is still on the way; big Send
+  and Receive buttons; the last four payments; a link to tip plugin authors. A tip
+  found on the page in front, or a payment link, shows on home as one row.
+- Send, Receive, History and Tip authors are pages with a back button. Esc and 0 go
+  back home; 1 to 4 still open the pages.
+- Send checks while you type: what kind of address it is, or why it will not do, and
+  an amount above what you can spend. Max sits beside the amount.
+- The review shows the amount large and the address in groups of four, its first and
+  last groups bright for comparing, with fee and total aligned.
+- Receive always shows the QR code, with the address under it and Copy address as the
+  main button. Subaddresses are picked from a list, and New address opens the label field.
+- History is grouped by day, with a mark for money in and out. The seed is shown as a
+  numbered grid. The locked screen and the sent screen are laid out around one icon.
+- A sent transaction's id can be copied.
+
+### Fixed
+
+- The Receive QR code did not redraw after picking another address.
+
 ## [v0.7.0] - 2026-11-30
 
 ### Added
