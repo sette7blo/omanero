@@ -2,7 +2,7 @@
 
 ## Where we are
 
-v0.8.0 released 2026-12-01: the panel redesigned around a home screen, with pages for
+v0.8.0 released 2026-12-01 (v0.8.1 the same day: new screenshots): the panel redesigned around a home screen, with pages for
 Send, Receive, History and Tip authors and checks while typing. v0.7.0 (2026-11-30) added
 send everything and an amount on the Receive QR code; v0.6.0 the same day subaddresses. Listed on the Omarchy
 marketplace since 2026-11-19; later versions go through a verify request there.
