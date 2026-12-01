@@ -47,39 +47,48 @@ omarchy plugin remove io.github.sette7blo.omanero
 
 ## Using it
 
-Click the Monero icon on the bar.
+Click the Monero icon on the bar. The panel opens on the wallet's home: the
+balance, with a dot for synced, syncing or node unreachable and what is still on
+its way; **Send** and **Receive**; the last four payments; and a link to tip the
+authors of your plugins. Send, Receive, History and Tip authors open as pages
+with a back arrow.
 
 | Step | What happens |
 |---|---|
 | New wallet | Pick a password. The 25-word seed and the restore height are shown once: write both down. Locking the wallet takes them off the screen; `omanero seed` shows the seed again after unlocking. |
 | Restore from seed | Enter the 25 words, a restore height (a block number, or a date like `2024-03-15`) and a new password. The wallet then scans from that height, which can take a while for an old wallet. |
 | Unlock | Type the password. The wallet locks itself again after 30 idle minutes (changeable, 0 turns it off). |
-| Send | Enter an address and an amount, press Review, read the address, amount, fee and total, then Send. Nothing leaves the wallet before that last press. **Everything** sends all that is spendable, with the fee taken out of it; money still waiting for confirmations stays behind. A wallet with many small payments may need more than one transaction for it; the review says how many. |
-| Receive | Shows your address with Copy and a QR code. An optional amount goes into the QR code and into **Copy link** (a `monero:` link), so a wallet that scans or opens it fills that amount in. **New address** makes a subaddress, with a label if you want one. |
-| History | Recent payments in and out, and which subaddress a payment went to. |
+| Send | Enter an address and an amount. Under each, the panel says as you type what kind of address it is, or why it will not do, and when the amount is more than you can spend. Press Review payment, read the address, amount, fee and total, then Send. Nothing leaves the wallet before that last press. **Everything** sends all that is spendable, with the fee taken out of it; money still waiting for confirmations stays behind. A wallet with many small payments may need more than one transaction for it; the review says how many. |
+| Receive | Shows the QR code and your address, with Copy address. An optional amount goes into the QR code and into **Copy link** (a `monero:` link), so a wallet that scans or opens it fills that amount in. **New address** makes a subaddress, with a label if you want one. |
+| History | Payments in and out, grouped by day, and which subaddress a payment went to. |
 
-![Send: an address, an amount, and Review before anything is sent](docs/send.png)
+![Home: the balance, Send and Receive, and the last payments](docs/home.png)
 
-![Receive: the wallet address, with Copy and a QR code](docs/receive.png)
+![Send: an address, an amount, and Review payment before anything is sent](docs/send.png)
 
-![History: a confirmed payment in](docs/history.png)
+![The review: amount, address in groups of four, fee and total, then Send](docs/review.png)
+
+![Receive: the QR code and the address, with Copy address](docs/receive.png)
+
+![History: payments grouped by day](docs/history.png)
 
 Middle-click the bar icon to lock. Right-click opens this file.
 
-The header names what is open. With more than one wallet, its title is the
-wallet's name instead of "Monero"; the bar icon's tooltip says it too. On
-stagenet the balance reads `2.5 XMR · Stagenet`, so play money never looks
-like the real thing.
+The top of the panel names what is open. With more than one wallet, home shows
+the wallet's name instead of "Monero"; the bar icon's tooltip says it too. On
+stagenet a red **stagenet** tag sits beside the balance, so play money never
+looks like the real thing.
 
 Keys, while no text field has the cursor:
 
 | Key | Does |
 |---|---|
-| `1` `2` `3` `4` | Send, Receive, History, Authors |
-| `Tab`, `Shift+Tab`, `h` `l`, Left Right | Previous or next tab |
+| `1` `2` `3` `4` | Send, Receive, History, Tip authors |
+| `0` | Back to home |
+| `Tab`, `Shift+Tab`, `h` `l`, Left Right | Previous or next page |
 | `W` | Show or hide the list of wallets, with more than one |
 | `Shift+L` | Lock |
-| `Esc` | Close the wallet list, or the panel |
+| `Esc` | Close the wallet list, go back to home, or close the panel |
 
 A new or restored wallet has to catch up with the network before it can send.
 Even a brand-new wallet walks the list of past blocks once, which takes from a
@@ -94,7 +103,7 @@ Settings has a **Wallet** section:
 - **Add a wallet** creates or restores another one under a name you choose.
   It has its own seed and password, and becomes the wallet in use.
 - With more than one, press a wallet's name to switch. The current one is
-  locked first. The wallet button in the header, or `W`, shows the same list
+  locked first. The wallet's name at the top of home, or `W`, shows the same list
   without going into Settings.
 - **Remove this wallet** takes it out of omanero. Its files are moved to
   `~/.local/share/omanero/<network>/removed/`, never deleted, but to reach the
@@ -110,9 +119,9 @@ sent to it lands in the same balance, and someone who pays two of your
 addresses cannot tell they belong to one wallet. Give each place its own, for
 example one for X and one for GitHub.
 
-On the Receive tab, type a label (optional, up to 40 characters) and press
-**New address**. Pick **Main** or a subaddress above the address to copy it or
-show its QR code. The list is kept next to the wallet, so it shows while the
+On the Receive page, press **New address**, type a label (optional, up to 40
+characters) and press **Make**. Pick the main address or a subaddress from the
+list at the top to show its QR code and copy it. The list is kept next to the wallet, so it shows while the
 wallet is locked too. History says which subaddress a payment went to.
 
 omanero makes up to 50 per wallet. Subaddresses come from the seed, and a
@@ -200,7 +209,7 @@ places, best first:
 | A profile's bio | Read from the page |
 | The README, or a profile README | Read from the page |
 
-The manifest field is the one the Authors tab reads from installed plugins, so
+The manifest field is the one the Tip authors page reads from installed plugins, so
 a plugin author who added it there is covered on GitHub too. `FUNDING.yml` is
 GitHub's own funding file; it has no Monero entry, and whether GitHub's
 Sponsor button accepts a `monero:` link under `custom` is not documented, so
@@ -229,7 +238,7 @@ The same panel answers any `monero:` link, from any site or app.
 
 ## Tipping plugin and app authors
 
-The **Authors** tab lists the Omarchy plugins and the apps installed on this
+The **Tip authors** page, opened from home, lists the Omarchy plugins and the apps installed on this
 machine whose author has published a Monero address, each with a **Tip**
 button. It reads files already on disk; nothing is fetched.
 
@@ -241,11 +250,11 @@ The address is whatever the installed copy says. A fork, a tampered copy or a
 modified package can carry someone else's address, so the list shows where
 each one came from, and the send form says the address is not verified.
 
-![The Authors tab: installed plugins with a published address, where each one came from, and Tip](docs/plugins.png)
+![The Tip authors page: installed plugins with a published address, where each one came from, and Tip](docs/plugins.png)
 
 ### For plugin authors
 
-The Authors tab reads each installed plugin's `manifest.json`. This is enough
+The Tip authors page reads each installed plugin's `manifest.json`. This is enough
 to show a row with **Tip**:
 
 ```json
