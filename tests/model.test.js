@@ -325,3 +325,30 @@ test("payment link for the receive tab", () => {
   assert.equal(M.paymentLink(MAIN, "1&x=2"), "monero:" + MAIN)
   assert.equal(M.paymentLink("<b>", "0.05"), "")
 })
+
+test("panel layout helpers", () => {
+  assert.deepEqual(M.balanceParts("12.0345"), { whole: "12", fraction: ".0345" })
+  assert.deepEqual(M.balanceParts("3"), { whole: "3", fraction: "" })
+  assert.deepEqual(M.balanceParts("<b>"), { whole: "0", fraction: "" })
+  const st = M.parseStatus(status({}))
+  assert.equal(M.pendingAmount(st), "0.5")
+  assert.equal(M.pendingAmount(Object.assign({}, st, { unlockedBalance: "2.5" })), "")
+  assert.equal(M.syncTone(st), "ready")
+  assert.equal(M.syncTone(Object.assign({}, st, { synced: false })), "syncing")
+  assert.equal(M.syncTone(Object.assign({}, st, { nodeReachable: false })), "offline")
+  assert.equal(M.syncTone(Object.assign({}, st, { nodeReachable: false, busy: true })), "syncing")
+  const groups = M.addressGroups(MAIN)
+  assert.equal(groups.length, 24)
+  assert.equal(groups.join(""), MAIN)
+  assert.equal(groups[23], "AAA")
+  assert.deepEqual(M.addressGroups("not an address"), [])
+  assert.deepEqual(M.txGroups("ab".repeat(32)), Array(8).fill("abababab"))
+  assert.deepEqual(M.txGroups("zz"), [])
+  assert.equal(M.seedWords(" " + SEED + " ").length, 25)
+  assert.deepEqual(M.seedWords(""), [])
+  const rows = M.transferRows([
+    { incoming: true, amount: "1", kind: "in", confirmations: 20, timestamp: 0, subaddress: 0 },
+    { incoming: false, amount: "1", kind: "pending", confirmations: 0, timestamp: 0, subaddress: 0 }
+  ], NOW)
+  assert.deepEqual(rows.map(r => r.label), ["Received", "Sending"])
+})

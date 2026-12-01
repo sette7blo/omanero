@@ -475,6 +475,43 @@ function timeAgo(seconds, nowMs) {
 }
 
 // An incoming payment to a subaddress says which one, by label when it has one.
+// The balance split for the header: whole part and ".fraction" ("" when none).
+function balanceParts(value) {
+  var s = amount(value)
+  var dot = s.indexOf(".")
+  return dot === -1 ? { whole: s, fraction: "" } : { whole: s.slice(0, dot), fraction: s.slice(dot) }
+}
+
+// What the balance has that cannot be spent yet, "" when nothing.
+function pendingAmount(st) {
+  if (!st || st.balance === st.unlockedBalance) return ""
+  return subtractXmr(st.balance, st.unlockedBalance)
+}
+
+// ready | syncing | offline, for the dot beside the sync line.
+function syncTone(st) {
+  if (!st || !st.unlocked) return "syncing"
+  if (!st.busy && !st.nodeReachable) return "offline"
+  return st.synced && !st.busy ? "ready" : "syncing"
+}
+
+// An address in groups of four, the way the panel lays it out to be compared.
+function addressGroups(value) {
+  var s = address(String(value || "").replace(/\s+/g, ""))
+  return s ? s.match(/.{1,4}/g) : []
+}
+
+// A transaction id in groups of eight; only hex gets through.
+function txGroups(value) {
+  var s = String(value || "")
+  return /^[0-9a-f]{64}$/.test(s) ? s.match(/.{8}/g) : []
+}
+
+function seedWords(seed) {
+  var s = String(seed || "").replace(/^\s+|\s+$/g, "")
+  return s === "" ? [] : s.split(/\s+/)
+}
+
 function transferRows(transfers, nowMs, subaddresses) {
   var rows = []
   var list = transfers || []
@@ -489,6 +526,7 @@ function transferRows(transfers, nowMs, subaddresses) {
     }
     rows.push({
       title: (t.incoming ? "+" : "-") + t.amount + " XMR",
+      label: t.incoming ? (waiting ? "Receiving" : "Received") : (waiting ? "Sending" : "Sent"),
       subtitle: to !== "" && when !== "" ? to + ", " + when : (to || when),
       right: waiting ? "Waiting for a block"
         : (t.confirmations < 10 ? plural(t.confirmations, "confirmation", "confirmations") : "Confirmed"),
@@ -509,6 +547,8 @@ if (typeof module !== "undefined" && module.exports) {
     tabForKey: tabForKey, nextTab: nextTab, walletNameProblem: walletNameProblem,
     passwordProblem: passwordProblem, seedProblem: seedProblem, sendProblem: sendProblem,
     timeAgo: timeAgo, transferRows: transferRows, isEverything: isEverything, sweepLeftover: sweepLeftover, subtractXmr: subtractXmr, qrAmount: qrAmount, paymentLink: paymentLink,
-    parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt
+    parseSubaddresses: parseSubaddresses, subaddressName: subaddressName, subaddressAt: subaddressAt,
+    balanceParts: balanceParts, pendingAmount: pendingAmount, syncTone: syncTone, addressGroups: addressGroups,
+    txGroups: txGroups, seedWords: seedWords
   }
 }

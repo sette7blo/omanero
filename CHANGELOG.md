@@ -6,6 +6,23 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The panel is redesigned. The balance leads the header, with a status dot for synced,
+  syncing or node unreachable, and money still waiting for confirmations under it.
+  Each screen has one filled main button; tabs are plain words with an underline.
+- Send: Max sits beside the amount and spendable money beside its label. The review
+  shows the amount large and the address in groups of four, its first and last groups
+  bright for comparing, with fee and total aligned.
+- Receive: the QR code is always shown, beside the address. Subaddresses are picked
+  from a list instead of a row of buttons, and New address opens the label field.
+- The seed is shown as a numbered grid. History and Authors are aligned rows; incoming
+  amounts are in the accent color. A sent transaction's id can be copied.
+
+### Fixed
+
+- The Receive QR code did not redraw after picking another address.
+
 ## [v0.7.0] - 2026-11-30
 
 ### Added
