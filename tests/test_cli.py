@@ -873,6 +873,44 @@ class Wallet(unittest.TestCase):
         self.age_session(lastActivity=31 * 60 + M.SCAN_LOCK_GRACE, progressAt=0)
         self.assertFalse(self.run_cli("status")["unlocked"])
 
+    def busy(self):
+        open(self.tmp + "/data/omanero/mainnet/busy", "w").close()
+
+    def test_a_silent_wallet_waits_only_while_its_last_answer_showed_progress(self):
+        Daemon.height = 10 ** 8
+        self.create()
+        self.assertTrue(self.run_cli("status")["unlocked"])
+        self.busy()
+        # Idle past the limit, but the height rose a moment ago and is far behind.
+        self.age_session(lastActivity=31 * 60)
+        st = self.run_cli("status")
+        self.assertEqual((st["unlocked"], st["busy"]), (True, True))
+        # Silent for longer than the progress window: no evidence of a scan.
+        self.age_session(lastActivity=31 * 60, progressAt=6 * 60)
+        self.assertFalse(self.run_cli("status")["unlocked"])
+        self.assertFalse(os.path.exists(self.state + "/rpc.json"))
+
+    def test_a_silent_wallet_with_no_saved_height_locks(self):
+        Daemon.height = 10 ** 8
+        self.create()
+        self.assertTrue(self.run_cli("status")["unlocked"])
+        self.busy()
+        session = load(self.state + "/session.json")
+        session.pop("last", None)
+        dump(session, self.state + "/session.json")
+        self.age_session(lastActivity=31 * 60)
+        self.assertFalse(self.run_cli("status")["unlocked"])
+
+    def test_a_silent_wallet_whose_last_answer_was_synced_locks(self):
+        self.create()
+        self.assertTrue(self.run_cli("status")["unlocked"])
+        self.busy()
+        session = load(self.state + "/session.json")
+        session["last"]["synced"] = True
+        dump(session, self.state + "/session.json")
+        self.age_session(lastActivity=31 * 60)
+        self.assertFalse(self.run_cli("status")["unlocked"])
+
     def test_a_slow_node_does_not_hold_up_lock(self):
         self.create()
         self.assertTrue(self.run_cli("status")["unlocked"])
