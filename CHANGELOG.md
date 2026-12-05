@@ -6,6 +6,11 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A new wallet's restore height is a whole number again. v0.8.2 could show and store
+  it with a trailing `.0`.
+
 ## [v0.8.2] - 2026-12-05
 
 ### Security
