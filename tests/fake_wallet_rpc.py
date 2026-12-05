@@ -10,6 +10,7 @@ import re
 import secrets
 import sys
 import threading
+import time
 
 ADDRESS = {"mainnet": "4" + "A" * 94, "stagenet": "5" + "B" * 94}
 SEED = " ".join(["abbey"] * 25)
@@ -236,6 +237,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not (self.impostor(mode, body) if mode else self.authorized()):
             return self.challenge()
         request = json.loads(body)
+        # A "busy" file in the wallet folder makes the service as silent as one
+        # scanning a batch of blocks, too slow for status to wait on.
+        if request["method"] == "get_address" and os.path.exists(os.path.join(State.conf["wallet-dir"], "busy")):
+            time.sleep(5)
         result = call(request["method"], request.get("params") or {})
         reply = {"jsonrpc": "2.0", "id": request.get("id")}
         reply.update(result if "error" in result else {"result": result})

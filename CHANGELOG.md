@@ -6,6 +6,13 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- When the wallet service stops answering, the idle grace for a restore now needs the
+  same evidence as when it answers: its last answer showed its own height rising within
+  the last five minutes, far below the chain height for now, and not synced. A missing
+  or stale height locks at the idle limit. Both paths use one check. Reported in the
+  marketplace review.
+
 ## [v0.9.1] - 2026-12-05
 
 ### Security
