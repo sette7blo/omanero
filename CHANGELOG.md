@@ -6,6 +6,20 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Idle auto-lock no longer waits on the node's height. A wallet still scanning a
+  restore stays open only while its own height keeps rising, and at most 12 hours past
+  the idle limit, so a node that claims more blocks cannot keep an idle wallet open.
+  The node is asked before the wallet lock is taken, so a slow node no longer delays
+  Lock. Reported in the marketplace review.
+- Loading the plugin never installs packages. The panel says what is missing and shows
+  the installer, which asks before it installs anything when run in a terminal; pacman
+  is no longer run with `--noconfirm`. Reported in the marketplace review.
+- The browser extension for X and GitHub is off until you turn it on in Settings or
+  with `omanero browser on`; setup no longer touches browser profiles. Installs that
+  already have it keep it until it is turned off. Reported in the marketplace review.
+
 ## [v0.8.3] - 2026-12-05
 
 ### Fixed

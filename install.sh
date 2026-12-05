@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Idempotent installer for the omanero Omarchy plugin.
-# Installs monero-wallet-rpc when it is missing, links the bar widget, the CLI
-# and the launcher, offers omanero as the handler for monero: links, and lets
-# its browser extension reach the wallet. It never creates, opens or moves a wallet.
+# Links the bar widget, the CLI and the launcher and offers omanero as the
+# handler for monero: links. Run by hand in a terminal, it also offers to
+# install missing packages and asks first; the bar service never installs
+# packages. The browser extension stays off until turned on in Settings or
+# with `omanero browser on`. It never creates, opens or moves a wallet.
 
 set -euo pipefail
 
@@ -15,10 +17,6 @@ PLUGIN_LINK="$CONFIG_HOME/omarchy/plugins/$PLUGIN_ID"
 CLI_LINK="$HOME/.local/bin/omanero"
 DESKTOP_LINK="$DATA_HOME/applications/omanero.desktop"
 SCHEME="x-scheme-handler/monero"
-# Fixed by the "key" in extension/x/manifest.json.
-EXTENSION_ID="lkdojiemjmekaibbklkoheninffafick"
-# The browsers and flags files it looks at are listed in lib/browser_entries.py.
-ENTRIES="$PROJECT_DIR/lib/browser_entries.py"
 
 ENABLE=true
 TAKE_LINKS=false
@@ -31,8 +29,8 @@ Usage: $0 [--no-enable] [--take-links] [--if-needed]
 --no-enable   link everything but leave the bar widget for you to enable.
 --take-links  make omanero the handler for monero: links even if another
               wallet already is. Without it, an existing handler is kept.
---if-needed   do nothing when the plugin is already set up. The bar service
-              runs the installer this way.
+--if-needed   do nothing when the plugin is already set up, and never
+              install packages. The bar service runs the installer this way.
 USAGE
 }
 
@@ -90,30 +88,27 @@ missing_packages() {
   fi
 }
 
-# sudo needs a terminal. From the shell, open one so the password can be typed.
+# Only when run by hand in a terminal, and only after a yes. With --if-needed
+# or without a terminal it just says what is missing.
 install_packages() {
   local -a pkgs=()
   mapfile -t pkgs < <(missing_packages)
   (( ${#pkgs[@]} )) || return 0
-  if [[ -z ${OMANERO_INSTALL_FOREGROUND:-} && ( ! -t 0 || ! -t 1 ) ]] \
-    && command -v omarchy-launch-floating-terminal-with-presentation >/dev/null 2>&1; then
-    local quoted="" arg
-    quoted="$(printf '%q' "$0")"
-    local -a again=()
-    $IF_NEEDED && again+=(--if-needed)
-    $ENABLE || again+=(--no-enable)
-    $TAKE_LINKS && again+=(--take-links)
-    for arg in "${again[@]}"; do
-      quoted+=" $(printf '%q' "$arg")"
-    done
-    omarchy-launch-floating-terminal-with-presentation "OMANERO_INSTALL_FOREGROUND=1 $quoted"
-    exit 0
+  if $IF_NEEDED || [[ ! -t 0 || ! -t 1 ]]; then
+    log "the wallet needs these packages: ${pkgs[*]}. Run this installer in a terminal to install them"
+    return 0
+  fi
+  local answer=""
+  read -r -p "[omanero] The wallet needs these packages: ${pkgs[*]}. Install them now? [y/N] " answer || true
+  if [[ ! $answer =~ ^[Yy]([Ee][Ss])?$ ]]; then
+    log "not installed. The wallet cannot be used until they are"
+    return 0
   fi
   log "installing packages: ${pkgs[*]}"
   if command -v omarchy >/dev/null 2>&1; then
     omarchy pkg add "${pkgs[@]}"
   elif command -v pacman >/dev/null 2>&1; then
-    sudo pacman -S --noconfirm --needed -- "${pkgs[@]}"
+    sudo pacman -S --needed -- "${pkgs[@]}"
   else
     log "no package installer found"
     exit 1
@@ -128,7 +123,6 @@ install_packages() {
 
 setup_complete() {
   local current
-  missing_packages | grep -q . && return 1
   in_place "$CLI_LINK" || return 1
   if desktop_path_ok; then
     # A launcher rendered by an older version pointed at ~/.local/bin/omanero.
@@ -139,7 +133,6 @@ setup_complete() {
     current="$(xdg-mime query default "$SCHEME" 2>/dev/null || true)"
     [[ -n $current ]] || return 1
   fi
-  python3 -I "$ENTRIES" status "$CONFIG_HOME" "$PROJECT_DIR" "$PLUGIN_ID"
 }
 
 install_plugin_link() {
@@ -197,16 +190,6 @@ register_links() {
   fi
 }
 
-# Lets the browser extension in extension/x talk to the wallet tool: a native
-# messaging registration per browser and extension/x in the --load-extension
-# line of the flags files Omarchy uses for its own extensions. Only entries of
-# this checkout are written; anything else is left as it is. The Chrome
-# manifest stays one level below extension/ so the marketplace sees a single
-# plugin manifest at the repo root.
-register_browsers() {
-  python3 -I "$ENTRIES" install "$CONFIG_HOME" "$PROJECT_DIR" "$PLUGIN_ID" "$EXTENSION_ID"
-}
-
 already_enabled() {
   command -v omarchy >/dev/null 2>&1 || return 1
   omarchy plugin list --json 2>/dev/null | python3 -c '
@@ -245,7 +228,6 @@ main() {
   install_cli
   install_desktop
   register_links
-  register_browsers
   register_omarchy
   log "done. Click the Monero icon on the bar to create or restore a wallet."
 }

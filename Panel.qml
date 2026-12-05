@@ -107,6 +107,7 @@ Panel {
     if (kind === "config") return "Saving"
     if (kind === "forget") return "Removing the wallet"
     if (kind === "address") return "Making a new address"
+    if (kind === "browserSet") return "Changing the browser extension"
     return ""
   }
 
@@ -277,6 +278,7 @@ Panel {
     root.draftNetwork = root.st.network
     nodeField.text = root.st.customNode
     lockField.value = root.st.autoLockMinutes
+    if (root.service) root.service.loadBrowser()
     clearMessages()
     root.confirmRemove = false
     root.showSettings = true
@@ -843,8 +845,14 @@ Panel {
         spacing: Style.spacing.lg
         visible: root.view === "missing"
 
-        Body { text: "Omanero is installing the Monero wallet tools." }
-        Note { text: "A terminal opens if your password is needed. Only the wallet part is used. No blockchain is downloaded and no node runs on this computer." }
+        Body { text: "The Monero wallet tools are not installed yet." }
+        Note { text: "Run the installer in a terminal. It lists what is missing and asks before it installs anything:" }
+        Note {
+          text: "~/.config/omarchy/plugins/io.github.sette7blo.omanero/install.sh"
+          font.family: "monospace"
+          wrapMode: Text.WrapAnywhere
+        }
+        Note { text: "Only the wallet part is used. No blockchain is downloaded and no node runs on this computer." }
       }
 
       // ---- Locked ----
@@ -2169,6 +2177,26 @@ Panel {
         Note {
           visible: root.draftNetwork !== root.st.network
           text: "Save to switch network. You can pick a node for it afterwards."
+        }
+
+        Field {
+          label: "Browser extension"
+          ButtonGroup {
+            options: [{ value: "off", label: "Off" }, { value: "on", label: "On" }]
+            value: root.service ? root.service.browserState : ""
+            focusable: false
+            foreground: root.foreground
+            accent: root.accent
+            fontFamily: root.fontFamily
+            onChanged: function(value) {
+              if (root.service && !root.busy && value !== root.service.browserState) root.service.setBrowser(value === "on")
+            }
+          }
+          Note { text: "Tip controls on X and GitHub. On adds omanero's extension to your browser flags and lets it reach the wallet; Off removes only omanero's entries. Restart the browser after changing it." }
+          Note {
+            visible: root.service && root.service.browserNotes.length > 0
+            text: root.service ? root.service.browserNotes.join("\n") : ""
+          }
         }
 
         NumberField {

@@ -10,8 +10,12 @@ import argparse
 import datetime
 import fcntl
 import getpass
+import contextlib
 import hashlib
 import http.client
+import importlib.machinery
+import importlib.util
+import io
 import json
 import os
 import re
@@ -30,6 +34,8 @@ import urllib.request
 import xml.etree.ElementTree as ElementTree
 
 PLUGIN_ID = "io.github.sette7blo.omanero"
+# Packages are installed only by running this by hand; it asks first.
+INSTALL_HINT = "~/.config/omarchy/plugins/" + PLUGIN_ID + "/install.sh"
 # Fixed by the "key" in extension/manifest.json.
 EXTENSION_ORIGIN = "chrome-extension://lkdojiemjmekaibbklkoheninffafick/"
 WALLET_NAME = "omanero"
@@ -67,6 +73,12 @@ MAX_AUTO_LOCK_MINUTES = 1440
 PENDING_MAX_AGE = 600
 REQUEST_MAX_AGE = 900
 DAEMON_HEIGHT_TTL = 30
+# A height read this long ago no longer counts.
+DAEMON_HEIGHT_MAX_AGE = 300
+# Idle auto-lock waits for a scan only while the wallet's own height rose
+# within this window, and never longer than the grace past the idle limit.
+SCAN_PROGRESS_WINDOW = 300
+SCAN_LOCK_GRACE = 12 * 3600
 BLOCKS_PER_DAY = 720
 # (height, timestamp) of every 50,000th block, read on 2026-12-05 from three
 # mainnet and two stagenet nodes run by different operators, which all agreed.
@@ -717,7 +729,7 @@ def start_rpc(cfg):
         return
     binary = find_binary()
     if not binary:
-        raise Fail("monero-wallet-rpc is not installed yet. The plugin installs it on first load; approve the password prompt if a terminal is open.")
+        raise Fail("monero-wallet-rpc is not installed. Run %s in a terminal to install it." % INSTALL_HINT)
     port = rpc_port(cfg)
     probe = socket.socket()
     # Without this a port the service just released still reads as taken.
@@ -804,7 +816,8 @@ def node_tls_files():
 
 
 def cleanup_rpc_files():
-    for name in ("rpc.json", "rpc.conf", "session.json", "pending.json", "node-tls.key", "node-tls.crt"):
+    for name in ("rpc.json", "rpc.conf", "session.json", "pending.json", "node-tls.key", "node-tls.crt",
+                 "node-height.json"):
         remove(state_path(name))
 
 
@@ -872,16 +885,27 @@ def require_unlocked():
     return address
 
 
-def cached_daemon_height(cfg, session):
+# The node is asked before the command lock is taken, so a slow node never
+# holds up lock or unlock; status reads only the saved answer.
+def refresh_node_height(cfg):
+    node = active_node(cfg)
     now = int(time.time())
-    if now - int(session.get("daemonAt", 0)) < DAEMON_HEIGHT_TTL and session.get("daemonNode") == active_node(cfg):
-        return int(session.get("daemonHeight", 0)), session
+    saved = read_json(state_path("node-height.json"), {}) or {}
+    if saved.get("node") == node and 0 <= now - clamp_int(saved.get("at"), 0, 2 ** 40, 0) < DAEMON_HEIGHT_TTL:
+        return
     try:
-        height = daemon_height(active_node(cfg))
+        height = daemon_height(node)
     except (RpcDown, RpcError):
         height = 0
-    session.update({"daemonHeight": height, "daemonAt": now, "daemonNode": active_node(cfg)})
-    return height, session
+    write_private(state_path("node-height.json"), json.dumps({"node": node, "height": height, "at": now}))
+
+
+def cached_daemon_height(cfg):
+    saved = read_json(state_path("node-height.json"), {}) or {}
+    age = int(time.time()) - clamp_int(saved.get("at"), 0, 2 ** 40, 0)
+    if saved.get("node") != active_node(cfg) or not 0 <= age < DAEMON_HEIGHT_MAX_AGE:
+        return 0
+    return clamp_int(saved.get("height"), 0, 10 ** 9, 0)
 
 
 def load_request(cfg):
@@ -1021,16 +1045,19 @@ def status(cfg, active=False):
             return out
         # The service answers nothing while it scans a batch of blocks, which
         # for a new or restored wallet can go on for minutes.
+        session.setdefault("lastActivity", now)
+        limit = cfg["autoLockMinutes"] * 60
+        if limit > 0 and now - int(session["lastActivity"]) >= limit + SCAN_LOCK_GRACE:
+            stop_rpc()
+            return base_status(cfg)
         last = session.get("last") or {}
         out.update({k: last[k] for k in ("address", "balance", "unlockedBalance", "height") if k in last})
-        daemon, session = cached_daemon_height(cfg, session)
-        out.update({"unlocked": True, "busy": True, "daemonHeight": daemon,
+        out.update({"unlocked": True, "busy": True, "daemonHeight": cached_daemon_height(cfg),
                     "address": out["address"] or out["knownAddress"]})
-        session.setdefault("lastActivity", now)
         write_private(state_path("session.json"), json.dumps(session))
         return out
 
-    daemon, session = cached_daemon_height(cfg, session)
+    daemon = cached_daemon_height(cfg)
     out.update({
         "unlocked": True, "address": address,
         "balance": format_xmr(balance.get("balance", 0)),
@@ -1039,10 +1066,19 @@ def status(cfg, active=False):
         "synced": daemon > 0 and height >= daemon - 1,
     })
 
+    # Progress is the wallet's own height. The node's height is not
+    # authenticated, and one claiming far more blocks would otherwise keep an
+    # idle wallet open for good.
+    if height > clamp_int(session.get("progressHeight"), -1, 10 ** 9, -1):
+        session["progressHeight"] = height
+        session["progressAt"] = now
+    scanning = now - clamp_int(session.get("progressAt"), 0, 2 ** 40, 0) < SCAN_PROGRESS_WINDOW
     idle = now - int(session.get("lastActivity", now))
     limit = cfg["autoLockMinutes"] * 60
-    # A restore can scan for hours; do not lock it out from under itself.
-    if limit > 0 and idle >= limit and (out["synced"] or not out["nodeReachable"]):
+    # A restore can scan for hours; do not lock it out from under itself
+    # while it moves, but only up to the grace.
+    waiting_for_scan = scanning and not out["synced"] and idle < limit + SCAN_LOCK_GRACE
+    if limit > 0 and idle >= limit and not waiting_for_scan:
         stop_rpc()
         locked = base_status(cfg)
         return locked
@@ -1516,6 +1552,36 @@ def cmd_seed(cfg, data):
     return {"seed": seed, "restoreHeight": base_status(cfg)["restoreHeight"]}
 
 
+# ----- Browser extension -----------------------------------------------------
+
+def browser_entries():
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib", "browser_entries.py")
+    loader = importlib.machinery.SourceFileLoader("omanero_browser_entries", path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+# Off until the user turns it on: setup never touches browser profiles.
+def cmd_browser(action):
+    entries = browser_entries()
+    config = xdg("XDG_CONFIG_HOME", ".config")
+    project = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    extension_id = EXTENSION_ORIGIN[len("chrome-extension://"):].rstrip("/")
+    notes = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(notes):
+            if action == "on":
+                entries.install(config, project, PLUGIN_ID, extension_id)
+            elif action == "off":
+                entries.uninstall(config, project, PLUGIN_ID)
+    except OSError as error:
+        raise Fail("Could not change the browser entries: %s" % (error.strerror or error))
+    lines = [line.replace("[omanero] ", "", 1) for line in notes.getvalue().splitlines() if line.strip()]
+    return {"browser": "on" if entries.enabled(config, project, PLUGIN_ID) else "off", "notes": lines}
+
+
 def cmd_plugins(cfg):
     # Installed Omarchy plugins whose manifest names a Monero address for tips:
     # "funding": {"monero": "<address>"}. Read from disk only; a manifest is
@@ -1654,7 +1720,7 @@ def cmd_qr(cfg, wanted="", amount=""):
         proc = subprocess.run([tool, "--type", "ASCII", "--level", "M", "--margin", "4", "--output", "-"],
                               input=link, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
-        raise Fail("qrencode is not installed yet. The plugin installs it on first load.")
+        raise Fail("qrencode is not installed. Run %s in a terminal to install it." % INSTALL_HINT)
     # ASCII output is two characters per module.
     rows = ["".join("1" if "#" in line[i:i + 2] else "0" for i in range(0, len(line), 2))
             for line in proc.stdout.splitlines() if line]
@@ -1820,6 +1886,8 @@ def run(args):
     cfg = load_config()
     command = args.command
     if command == "status":
+        if rpc_pid():
+            refresh_node_height(cfg)
         lock = with_lock(False)
         if lock is None:
             # Another command is mid-flight; report without touching the service.
@@ -1838,6 +1906,8 @@ def run(args):
         return cmd_qr(cfg, str(args.address or "").strip(), args.amount)
     if command == "plugins":
         return cmd_plugins(cfg)
+    if command == "browser":
+        return cmd_browser(args.action)
     data = gather(args)
     lock = with_lock(True)
     with lock:
@@ -1870,7 +1940,7 @@ def interactive_send(cfg, args):
 def print_human(command, result):
     if command == "status":
         if not result["installed"]:
-            print("monero-wallet-rpc is not installed yet. The plugin installs it on first load.")
+            print("monero-wallet-rpc is not installed. Run %s in a terminal to install it." % INSTALL_HINT)
         elif not result["walletExists"]:
             print("No wallet yet. Run: omanero create   or   omanero restore")
         elif not result["unlocked"]:
@@ -1912,6 +1982,11 @@ def print_human(command, result):
         return
     if command == "use":
         print("Now using %s. Run: omanero unlock" % wallet_name(result["config"]))
+        return
+    if command == "browser":
+        for line in result["notes"]:
+            print(line)
+        print("The browser extension is %s." % result["browser"])
         return
     if command == "plugins":
         for item in result["plugins"]:
@@ -1973,6 +2048,8 @@ def build_parser():
     address.add_argument("action", nargs="?", choices=["list", "new"], default="list")
     address.add_argument("label", nargs="?", default="")
     sub.add_parser("plugins", help="installed plugins and apps whose author can be tipped")
+    browser = sub.add_parser("browser", help="turn the browser extension for X and GitHub on or off")
+    browser.add_argument("action", nargs="?", choices=["status", "on", "off"], default="status")
     sub.add_parser("seed", help="show the seed of the unlocked wallet")
     uri = sub.add_parser("uri", help="open a monero: link in the panel")
     uri.add_argument("uri")

@@ -10,7 +10,11 @@ checkout's bin/omanero; a flags entry when it resolves to this checkout's
 extension/x, or to extension/, where versions before 0.5 put it. Anything else
 is left exactly as it is.
 
+Nothing here runs at install time: the user turns the extension on in the
+panel's Settings or with `omanero browser on`, and off the same way.
+
 Usage:
+  browser_entries.py enabled   <config home> <project dir> <plugin id>
   browser_entries.py status    <config home> <project dir> <plugin id>
   browser_entries.py install   <config home> <project dir> <plugin id> <extension id>
   browser_entries.py uninstall <config home> <project dir> <plugin id>
@@ -192,6 +196,20 @@ def status(config, project, plugin_id):
     return 0
 
 
+def enabled(config, project, plugin_id):
+    """True when any entry of this checkout is in place."""
+    cli = os.path.join(project, "bin", "omanero")
+    ours = [os.path.join(project, "extension", "x"), os.path.join(project, "extension")]
+    for browser in BROWSER_DIRS:
+        if host_state(host_file(config, browser, plugin_id), cli) == "ours":
+            return True
+    for name in FLAG_FILES:
+        path = os.path.join(config, name)
+        if os.path.isfile(path) and any(flags_has(path, o) for o in ours):
+            return True
+    return False
+
+
 def install(config, project, plugin_id, extension_id):
     cli = os.path.join(project, "bin", "omanero")
     ext = os.path.join(project, "extension", "x")
@@ -259,6 +277,8 @@ def uninstall(config, project, plugin_id):
 
 
 def main(argv):
+    if len(argv) == 4 and argv[0] == "enabled":
+        return 0 if enabled(*argv[1:]) else 1
     if len(argv) == 4 and argv[0] == "status":
         return status(*argv[1:])
     if len(argv) == 5 and argv[0] == "install":
