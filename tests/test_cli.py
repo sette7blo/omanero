@@ -83,6 +83,16 @@ class Daemon(http.server.BaseHTTPRequestHandler):
 
 
 class Pure(unittest.TestCase):
+    def test_far_behind_ignores_the_node(self):
+        now = time.time()
+        for network in ("mainnet", "stagenet"):
+            tip = M.height_at(network, now)
+            cfg = dict(M.DEFAULT_CONFIG, network=network)
+            self.assertFalse(M.far_behind(cfg, tip, now))
+            self.assertFalse(M.far_behind(cfg, tip - M.RESTORE_MARGIN_BLOCKS[network], now))
+            self.assertTrue(M.far_behind(cfg, tip - M.RESTORE_MARGIN_BLOCKS[network] - 1, now))
+            self.assertTrue(M.far_behind(cfg, 0, now))
+
     def test_restore_height_from_anchors(self):
         for network, anchors in M.CHAIN_ANCHORS.items():
             self.assertEqual([a for a in anchors], sorted(anchors), network)
@@ -831,6 +841,23 @@ class Wallet(unittest.TestCase):
         # The wallet's own height has not moved for six minutes.
         self.age_session(lastActivity=31 * 60, progressAt=6 * 60)
         self.assertFalse(self.run_cli("status")["unlocked"])
+        self.assertFalse(os.path.exists(self.state + "/rpc.json"))
+
+    def test_a_synced_wallet_following_new_blocks_locks_whatever_the_node_claims(self):
+        Daemon.height = 10 ** 8
+        # The wallet is at the height the built-in block times give for now.
+        tip = M.height_at("mainnet", time.time())
+        env = dict(self.env, FAKE_WALLET_HEIGHT=str(tip))
+        self.assertTrue(self.run_cli("create", data={"password": "hunter2"}, env=env)["ok"])
+        st = self.run_cli("status", env=env)
+        self.assertEqual(st["height"], tip)
+        self.assertFalse(st["synced"])
+        # A new block arrived a moment ago, so its height is still rising.
+        session = load(self.state + "/session.json")
+        session["progressHeight"] = tip - 1
+        dump(session, self.state + "/session.json")
+        self.age_session(lastActivity=31 * 60)
+        self.assertFalse(self.run_cli("status", env=env)["unlocked"])
         self.assertFalse(os.path.exists(self.state + "/rpc.json"))
 
     def test_auto_lock_waits_for_a_moving_scan_but_not_for_ever(self):

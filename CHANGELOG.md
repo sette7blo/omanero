@@ -6,6 +6,13 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- The idle grace for a restore no longer depends on the node. It applies only while the
+  wallet's own height is rising and far below the chain height the built-in block times
+  give for now, so a synced wallet following new blocks locks on time even if a node
+  claims more blocks. The node can only end the grace sooner. Reported in the
+  marketplace review.
+
 ## [v0.9.0] - 2026-12-05
 
 ### Security

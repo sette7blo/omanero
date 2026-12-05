@@ -1047,10 +1047,12 @@ def status(cfg, active=False):
         # for a new or restored wallet can go on for minutes.
         session.setdefault("lastActivity", now)
         limit = cfg["autoLockMinutes"] * 60
-        if limit > 0 and now - int(session["lastActivity"]) >= limit + SCAN_LOCK_GRACE:
+        idle = now - int(session["lastActivity"])
+        last = session.get("last") or {}
+        if limit > 0 and idle >= limit and (idle >= limit + SCAN_LOCK_GRACE
+                                            or not far_behind(cfg, clamp_int(last.get("height"), 0, 10 ** 9, 0), now)):
             stop_rpc()
             return base_status(cfg)
-        last = session.get("last") or {}
         out.update({k: last[k] for k in ("address", "balance", "unlockedBalance", "height") if k in last})
         out.update({"unlocked": True, "busy": True, "daemonHeight": cached_daemon_height(cfg),
                     "address": out["address"] or out["knownAddress"]})
@@ -1066,9 +1068,10 @@ def status(cfg, active=False):
         "synced": daemon > 0 and height >= daemon - 1,
     })
 
-    # Progress is the wallet's own height. The node's height is not
-    # authenticated, and one claiming far more blocks would otherwise keep an
-    # idle wallet open for good.
+    # Whether a scan is under way is decided without the node, whose height is
+    # not authenticated: the wallet's own height must still be rising, and be
+    # far below the chain height the built-in block times put at this moment.
+    # A synced wallet that only follows new blocks is never that far behind.
     if height > clamp_int(session.get("progressHeight"), -1, 10 ** 9, -1):
         session["progressHeight"] = height
         session["progressAt"] = now
@@ -1077,7 +1080,9 @@ def status(cfg, active=False):
     limit = cfg["autoLockMinutes"] * 60
     # A restore can scan for hours; do not lock it out from under itself
     # while it moves, but only up to the grace.
-    waiting_for_scan = scanning and not out["synced"] and idle < limit + SCAN_LOCK_GRACE
+    # The node's word may only end the wait sooner: a synced answer locks.
+    waiting_for_scan = (scanning and far_behind(cfg, height, now) and not out["synced"]
+                        and idle < limit + SCAN_LOCK_GRACE)
     if limit > 0 and idle >= limit and not waiting_for_scan:
         stop_rpc()
         locked = base_status(cfg)
@@ -1087,6 +1092,13 @@ def status(cfg, active=False):
     session.setdefault("lastActivity", now)
     write_private(state_path("session.json"), json.dumps(session))
     return out
+
+
+# Behind by more than the estimate can be off, so a wallet at the real tip
+# never counts as behind.
+def far_behind(cfg, height, now):
+    network = cfg["network"]
+    return height < height_at(network, now) - RESTORE_MARGIN_BLOCKS[network]
 
 
 # The lower of the clock's estimate and the node's height: a node claiming
