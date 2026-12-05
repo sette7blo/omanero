@@ -109,6 +109,8 @@ class Pure(unittest.TestCase):
             self.assertEqual(M.creation_height(cfg), 995)
         with unittest.mock.patch.object(M, "daemon_height", side_effect=M.RpcDown("down")):
             self.assertGreaterEqual(M.creation_height(cfg), clock)
+            self.assertIs(type(M.creation_height(cfg)), int)
+        self.assertIs(type(M.restore_height_at("stagenet", time.time())), int)
 
     def test_amounts(self):
         self.assertEqual(M.parse_amount("0.05"), 50000000000)
