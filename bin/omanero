@@ -68,6 +68,52 @@ PENDING_MAX_AGE = 600
 REQUEST_MAX_AGE = 900
 DAEMON_HEIGHT_TTL = 30
 BLOCKS_PER_DAY = 720
+# (height, timestamp) of every 50,000th block, read on 2026-12-05 from three
+# mainnet and two stagenet nodes run by different operators, which all agreed.
+# Heights between them are interpolated; after the last one blocks are counted
+# at 120 s.
+CHAIN_ANCHORS = {
+    "mainnet": (
+        (1, 1397818193), (50000, 1400673084), (100000, 1403639801), (150000, 1406634825),
+        (200000, 1409644412), (250000, 1412661506), (300000, 1415690591), (350000, 1418722232),
+        (400000, 1421749732), (450000, 1424767351), (500000, 1427785048), (550000, 1430803986),
+        (600000, 1433825715), (650000, 1436848163), (700000, 1439872751), (750000, 1442902966),
+        (800000, 1445938467), (850000, 1448982313), (900000, 1452044620), (950000, 1455096906),
+        (1000000, 1458145453), (1050000, 1463578591), (1100000, 1469573151), (1150000, 1475577458),
+        (1200000, 1481575804), (1250000, 1487569956), (1300000, 1493568547), (1350000, 1499552117),
+        (1400000, 1505525706), (1450000, 1511529796), (1500000, 1517489351), (1550000, 1523589333),
+        (1600000, 1529603343), (1650000, 1535600184), (1700000, 1541612717), (1750000, 1547615007),
+        (1800000, 1553698458), (1850000, 1559706132), (1900000, 1565709489), (1950000, 1571718656),
+        (2000000, 1577680194), (2050000, 1583679893), (2100000, 1589683808), (2150000, 1595692597),
+        (2200000, 1601703776), (2250000, 1607716100), (2300000, 1613707976), (2350000, 1619709663),
+        (2400000, 1625715884), (2450000, 1631717800), (2500000, 1637720692), (2550000, 1643722767),
+        (2600000, 1649731449), (2650000, 1655747917), (2700000, 1661752700), (2750000, 1667758004),
+        (2800000, 1673769923), (2850000, 1679780527), (2900000, 1685787011), (2950000, 1691812920),
+        (3000000, 1697813342), (3050000, 1703824734), (3100000, 1709832655), (3150000, 1715838106),
+        (3200000, 1721843329), (3250000, 1727845671), (3300000, 1733848630), (3350000, 1739839603),
+        (3400000, 1745849558), (3450000, 1751852432), (3500000, 1757868614), (3550000, 1763878670),
+        (3600000, 1769885820), (3650000, 1775901233), (3700000, 1781905872), (3750000, 1787914561),
+        (3800000, 1793914755),
+    ),
+    "stagenet": (
+        (1, 1518932025), (50000, 1523021695), (100000, 1529330907), (150000, 1535471540),
+        (200000, 1541640497), (250000, 1547936849), (300000, 1555057081), (350000, 1561130127),
+        (400000, 1567246353), (450000, 1573407580), (500000, 1579568732), (550000, 1585720698),
+        (600000, 1591908870), (650000, 1598166308), (700000, 1604318229), (750000, 1610393422),
+        (800000, 1616748332), (850000, 1622882850), (900000, 1629035762), (950000, 1635121071),
+        (1000000, 1641236677), (1050000, 1647328794), (1100000, 1653491993), (1150000, 1659538568),
+        (1200000, 1665634485), (1250000, 1671643361), (1300000, 1677653119), (1350000, 1683800952),
+        (1400000, 1689938128), (1450000, 1696331114), (1500000, 1702483578), (1550000, 1708556687),
+        (1600000, 1715602792), (1650000, 1721724918), (1700000, 1727791713), (1750000, 1733825378),
+        (1800000, 1739866449), (1850000, 1745908821), (1900000, 1752036524), (1950000, 1758166788),
+        (2000000, 1764246150), (2050000, 1770302185), (2100000, 1776437510), (2150000, 1782502679),
+        (2200000, 1788487922), (2250000, 1794608824),
+    ),
+}
+# How far before the estimate a restore starts. On mainnet the estimate was
+# never more than half a day late in hundreds of sampled blocks; stagenet's
+# hash rate swings, so its estimate can be days late.
+RESTORE_MARGIN_BLOCKS = {"mainnet": 3 * BLOCKS_PER_DAY, "stagenet": 10 * BLOCKS_PER_DAY}
 MAX_TEXT = 120
 MAX_HISTORY = 50
 # The wallet looks 200 subaddresses ahead when it scans, so a wallet restored
@@ -571,8 +617,9 @@ def node_urls(node):
 
 def daemon_rpc(node, method, params=None, timeout=8):
     # Public nodes often run self-signed certificates and monero-wallet-rpc
-    # does not verify them either. Only block heights and timestamps are read
-    # here; nothing secret is sent.
+    # does not verify them either. Only the chain height is read here, to show
+    # sync progress and check the node answers; nothing secret is sent, and
+    # restore heights never come from it.
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -590,36 +637,41 @@ def daemon_height(node):
     return clamp_int(daemon_rpc(node, "get_info").get("height"), 0, 10 ** 9, 0)
 
 
-def height_for_date(node, year, month, day):
+def height_at(network, timestamp):
+    anchors = CHAIN_ANCHORS[network]
+    if timestamp <= anchors[0][1]:
+        return 0
+    for (h1, t1), (h2, t2) in zip(anchors, anchors[1:]):
+        if timestamp <= t2:
+            return h1 + (timestamp - t1) * (h2 - h1) // (t2 - t1)
+    last_height, last_time = anchors[-1]
+    return last_height + (timestamp - last_time) // 120
+
+
+# The restore height comes from the anchors, not from a node: a node's answer
+# is not authenticated, and one that claimed later blocks could move a restore
+# past a wallet's first payment. Starting early only costs scan time.
+def restore_height_at(network, timestamp):
+    return max(0, height_at(network, timestamp) - RESTORE_MARGIN_BLOCKS[network])
+
+
+def height_for_date(network, year, month, day):
     try:
         target = int(datetime.datetime(year, month, day, tzinfo=datetime.timezone.utc).timestamp())
     except ValueError:
         raise Fail("That is not a valid date")
-    try:
-        top = daemon_height(node)
-        if top < 2:
-            raise RpcDown("no height")
-        low, high = 0, top - 1
-        while low < high:
-            mid = (low + high) // 2
-            header = daemon_rpc(node, "get_block_header_by_height", {"height": mid}).get("block_header") or {}
-            if int(header.get("timestamp", 0)) < target:
-                low = mid + 1
-            else:
-                high = mid
-    except (RpcDown, RpcError, ValueError, TypeError):
-        raise Fail("Could not ask the node for that date. Enter a block height instead.")
-    # Block timestamps are loose, so start a day early.
-    return max(0, low - BLOCKS_PER_DAY)
+    if target > time.time():
+        raise Fail("That date is in the future")
+    return restore_height_at(network, target)
 
 
-def resolve_height(value, node):
+def resolve_height(value, network):
     text = str(value if value is not None else "").strip()
     if re.match(r"^\d{1,9}$", text):
         return int(text)
     match = DATE_RE.match(text)
     if match:
-        return height_for_date(node, int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        return height_for_date(network, int(match.group(1)), int(match.group(2)), int(match.group(3)))
     raise Fail("Enter the restore height as a block number or a date like 2024-03-15")
 
 
@@ -1000,15 +1052,14 @@ def status(cfg, active=False):
     return out
 
 
+# The lower of the clock's estimate and the node's height: a node claiming
+# later blocks cannot raise it, nor can a clock that runs ahead.
 def creation_height(cfg):
+    height = restore_height_at(cfg["network"], time.time())
     try:
-        return max(0, daemon_height(active_node(cfg)) - 5)
+        return min(height, max(0, daemon_height(active_node(cfg)) - 5))
     except (RpcDown, RpcError):
-        pass
-    try:
-        return max(0, clamp_int(wallet_rpc("get_height").get("height"), 0, 10 ** 9, 0) - 5)
-    except (RpcDown, RpcError):
-        return 0
+        return height
 
 
 def write_meta(cfg, restore_height, address):
@@ -1121,7 +1172,7 @@ def cmd_restore(cfg, data):
     seed = check_seed(data.get("seed"))
     cfg = new_wallet_config(cfg, data)
     refuse_existing(cfg)
-    height = resolve_height(data.get("restoreHeight"), active_node(cfg))
+    height = resolve_height(data.get("restoreHeight"), cfg["network"])
     stop_rpc()
     start_rpc(cfg)
     try:

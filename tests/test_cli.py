@@ -28,7 +28,6 @@ MAIN = "4" + "A" * 94
 STAGE = "5" + "B" * 94
 SEED = " ".join(["abbey"] * 25)
 DAEMON_HEIGHT = 3000
-GENESIS = 1600000000
 
 
 def load(path):
@@ -66,12 +65,12 @@ class Daemon(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        # Only the height is asked for. Restore heights never come from a node.
         if request["method"] == "get_info":
-            result = {"height": DAEMON_HEIGHT}
+            reply = {"result": {"height": DAEMON_HEIGHT}}
         else:
-            height = request["params"]["height"]
-            result = {"block_header": {"height": height, "timestamp": GENESIS + height * 120}}
-        data = json.dumps({"result": result}).encode()
+            reply = {"error": {"code": -1, "message": "not offered by this fake"}}
+        data = json.dumps(reply).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -79,6 +78,38 @@ class Daemon(http.server.BaseHTTPRequestHandler):
 
 
 class Pure(unittest.TestCase):
+    def test_restore_height_from_anchors(self):
+        for network, anchors in M.CHAIN_ANCHORS.items():
+            self.assertEqual([a for a in anchors], sorted(anchors), network)
+            self.assertTrue(all(b[1] > a[1] for a, b in zip(anchors, anchors[1:])), network)
+            for height, stamp in anchors:
+                self.assertEqual(M.height_at(network, stamp), 0 if height == 1 else height)
+            self.assertEqual(M.restore_height_at(network, anchors[0][1] - 86400), 0)
+            last_height, last_time = anchors[-1]
+            self.assertEqual(M.height_at(network, last_time + 7200), last_height + 60)
+        # First block at or after midnight UTC of the date, read from public
+        # nodes. Each restore must start before it.
+        for network, date, first in (("mainnet", (2014, 6, 1), 65406),
+                                     ("mainnet", (2020, 9, 14), 2186141),
+                                     ("mainnet", (2025, 6, 1), 3424052),
+                                     ("stagenet", (2024, 3, 15), 1564564)):
+            height = M.height_for_date(network, *date)
+            self.assertLess(height, first, (network, date))
+            self.assertGreater(height, first - 2 * M.RESTORE_MARGIN_BLOCKS[network], (network, date))
+        with self.assertRaises(M.Fail):
+            M.height_for_date("mainnet", 2026, 2, 30)
+
+    def test_creation_height_takes_the_lower(self):
+        cfg = dict(M.DEFAULT_CONFIG)
+        clock = M.restore_height_at("mainnet", time.time())
+        with unittest.mock.patch.object(M, "daemon_height", return_value=10 ** 8):
+            self.assertLessEqual(M.creation_height(cfg), M.restore_height_at("mainnet", time.time()))
+            self.assertGreaterEqual(M.creation_height(cfg), clock)
+        with unittest.mock.patch.object(M, "daemon_height", return_value=1000):
+            self.assertEqual(M.creation_height(cfg), 995)
+        with unittest.mock.patch.object(M, "daemon_height", side_effect=M.RpcDown("down")):
+            self.assertGreaterEqual(M.creation_height(cfg), clock)
+
     def test_amounts(self):
         self.assertEqual(M.parse_amount("0.05"), 50000000000)
         self.assertEqual(M.parse_amount("1"), 10 ** 12)
@@ -244,12 +275,13 @@ class Wallet(unittest.TestCase):
         self.assertTrue(made["ok"])
         self.assertEqual(len(made["seed"].split()), 25)
         self.assertEqual(made["address"], MAIN)
+        # The fake node is far behind the clock's estimate, so it wins.
         self.assertEqual(made["restoreHeight"], DAEMON_HEIGHT - 5)
 
         st = self.run_cli("status")
         self.assertTrue(st["unlocked"] and st["synced"] and st["walletExists"])
         self.assertEqual((st["balance"], st["unlockedBalance"]), ("2.5", "2"))
-        self.assertEqual((st["height"], st["daemonHeight"], st["restoreHeight"]), (3000, 3000, 2995))
+        self.assertEqual((st["height"], st["daemonHeight"], st["restoreHeight"]), (3000, 3000, made["restoreHeight"]))
 
         again = self.create()
         self.assertFalse(again["ok"])
@@ -306,17 +338,21 @@ class Wallet(unittest.TestCase):
         self.assertIn("block number or a date", bad["error"])
         self.assertFalse(os.path.exists(self.state + "/rpc.json"))
 
-        # 2020-09-14 00:00 UTC is 1600041600: block 347 at 120 s a block.
+        future = self.run_cli("restore", data={"seed": SEED, "password": "pw", "restoreHeight": "2999-01-01"})
+        self.assertIn("future", future["error"])
+
+        # The fake node answers no block headers, so the date is resolved
+        # without it. The first block of 2020-09-14 is 2186141.
         got = self.run_cli("restore", data={"seed": SEED, "password": "pw", "restoreHeight": "2020-09-14"})
         self.assertTrue(got["ok"], got)
-        self.assertEqual(got["restoreHeight"], 0)
+        self.assertEqual(got["restoreHeight"], 2184014)
+        stored = load(self.tmp + "/data/omanero/mainnet/omanero.keys")
+        self.assertEqual(stored["restore_height"], 2184014)
+        self.assertEqual(self.run_cli("status")["restoreHeight"], 2184014)
         self.run_cli("lock")
         shutil.rmtree(self.tmp + "/data")
-        late = self.run_cli("restore", data={"seed": SEED, "password": "pw", "restoreHeight": "2020-09-16"})
-        self.assertEqual(late.get("restoreHeight"), 1787 - 720, late)
-        stored = load(self.tmp + "/data/omanero/mainnet/omanero.keys")
-        self.assertEqual(stored["restore_height"], 1067)
-        self.assertEqual(self.run_cli("status")["restoreHeight"], 1067)
+        early = self.run_cli("restore", data={"seed": SEED, "password": "pw", "restoreHeight": "2001-01-01"})
+        self.assertEqual(early.get("restoreHeight"), 0, early)
 
     def test_send_needs_review_then_relays_exactly_that(self):
         self.assertIn("locked", self.run_cli("preview", data={"address": MAIN, "amount": "0.1"})["error"])
