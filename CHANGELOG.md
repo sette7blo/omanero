@@ -6,6 +6,15 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- A restore height given as a date no longer comes from the node. The node's
+  answers are not authenticated, so one that lied could start the restore after the
+  wallet's first payments and leave them out of its history. The date is now turned
+  into a height from block times built into omanero, starting three days early
+  (ten on stagenet). A new wallet's height is the lower of that estimate and the
+  node's, so a node cannot raise it either. Reported in the marketplace review.
+
 ## [v0.8.1] - 2026-12-01
 
 ### Changed
