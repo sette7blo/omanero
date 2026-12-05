@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.9.1] - 2026-12-05
+
 ### Security
 - The idle grace for a restore no longer depends on the node. It applies only while the
   wallet's own height is rising and far below the chain height the built-in block times
@@ -251,7 +253,8 @@ small amount first.
 - `omanero` command line tool and a launcher.
 - Receive tab can show the address as a QR code (`omanero qr` in a terminal).
 
-[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.9.1...HEAD
+[v0.9.1]: https://github.com/sette7blo/omanero/compare/v0.9.0...v0.9.1
 [v0.9.0]: https://github.com/sette7blo/omanero/compare/v0.8.3...v0.9.0
 [v0.8.3]: https://github.com/sette7blo/omanero/compare/v0.8.2...v0.8.3
 [v0.8.2]: https://github.com/sette7blo/omanero/compare/v0.8.1...v0.8.2
