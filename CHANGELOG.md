@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-05
+
 ### Security
 
 - Idle auto-lock no longer waits on the node's height. A wallet still scanning a
@@ -242,7 +244,8 @@ small amount first.
 - `omanero` command line tool and a launcher.
 - Receive tab can show the address as a QR code (`omanero qr` in a terminal).
 
-[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/sette7blo/omanero/compare/v0.9.0...HEAD
+[v0.9.0]: https://github.com/sette7blo/omanero/compare/v0.8.3...v0.9.0
 [v0.8.3]: https://github.com/sette7blo/omanero/compare/v0.8.2...v0.8.3
 [v0.8.2]: https://github.com/sette7blo/omanero/compare/v0.8.1...v0.8.2
 [v0.8.1]: https://github.com/sette7blo/omanero/compare/v0.8.0...v0.8.1
