@@ -2,7 +2,9 @@
 
 ## Where we are
 
-v0.9.1 released 2026-12-05 (restore lock grace from built-in block times). v0.9.0 the same
+v0.9.2 released 2026-12-05 (marketplace review: the lock grace needs recent wallet progress
+also while the wallet service is silent). v0.9.1 the same day (restore lock grace from
+built-in block times). v0.9.0 the same
 day (marketplace review): idle auto-lock on the wallet's own progress,
 no package installs on load, browser extension off until turned on. v0.8.2/v0.8.3 the same
 day: restore heights from built-in block times instead of the node. v0.8.0 released 2026-12-01 (v0.8.1 the same day: new screenshots): the panel redesigned around a home screen, with pages for
