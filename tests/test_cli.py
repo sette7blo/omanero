@@ -60,6 +60,10 @@ def free_port():
 
 
 class Daemon(http.server.BaseHTTPRequestHandler):
+    # A test may make the node claim another height, or answer slowly.
+    height = DAEMON_HEIGHT
+    delay = 0
+
     def log_message(self, *args):
         pass
 
@@ -67,7 +71,8 @@ class Daemon(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         # Only the height is asked for. Restore heights never come from a node.
         if request["method"] == "get_info":
-            reply = {"result": {"height": DAEMON_HEIGHT}}
+            time.sleep(Daemon.delay)
+            reply = {"result": {"height": Daemon.height}}
         else:
             reply = {"error": {"code": -1, "message": "not offered by this fake"}}
         data = json.dumps(reply).encode()
@@ -255,6 +260,7 @@ class Wallet(unittest.TestCase):
              self.tmp + "/config/omanero/config.json")
 
     def tearDown(self):
+        Daemon.height, Daemon.delay = DAEMON_HEIGHT, 0
         self.run_cli("lock")
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -809,6 +815,60 @@ class Wallet(unittest.TestCase):
         self.assertFalse(self.run_cli("status")["unlocked"])
         self.assertFalse(os.path.exists(self.state + "/rpc.json"))
 
+    def age_session(self, **seconds_ago):
+        session = load(self.state + "/session.json")
+        now = int(time.time())
+        for key, ago in seconds_ago.items():
+            session[key] = now - ago
+        dump(session, self.state + "/session.json")
+
+    def test_a_node_claiming_more_blocks_does_not_stop_auto_lock(self):
+        Daemon.height = 10 ** 8
+        self.create()
+        st = self.run_cli("status")
+        self.assertTrue(st["unlocked"])
+        self.assertFalse(st["synced"])
+        # The wallet's own height has not moved for six minutes.
+        self.age_session(lastActivity=31 * 60, progressAt=6 * 60)
+        self.assertFalse(self.run_cli("status")["unlocked"])
+        self.assertFalse(os.path.exists(self.state + "/rpc.json"))
+
+    def test_auto_lock_waits_for_a_moving_scan_but_not_for_ever(self):
+        Daemon.height = 10 ** 8
+        self.create()
+        self.run_cli("status")
+        # The wallet's height rose since the last look: a scan is under way.
+        session = load(self.state + "/session.json")
+        session["progressHeight"] = 2000
+        dump(session, self.state + "/session.json")
+        self.age_session(lastActivity=31 * 60)
+        self.assertTrue(self.run_cli("status")["unlocked"])
+        self.age_session(lastActivity=31 * 60 + M.SCAN_LOCK_GRACE, progressAt=0)
+        self.assertFalse(self.run_cli("status")["unlocked"])
+
+    def test_a_slow_node_does_not_hold_up_lock(self):
+        self.create()
+        self.assertTrue(self.run_cli("status")["unlocked"])
+        # Whatever height is saved is too old to use, so status asks the node.
+        if os.path.exists(self.state + "/node-height.json"):
+            os.remove(self.state + "/node-height.json")
+        self.age_session(daemonAt=3600)
+        Daemon.delay = 6
+        slow = subprocess.Popen([CLI, "--json", "status"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, env=self.env)
+        try:
+            time.sleep(1)
+            started = time.time()
+            locked = self.run_cli("lock")
+            took = time.time() - started
+            self.assertLess(took, 5, "lock waited for the node")
+            self.assertTrue(locked["ok"], locked)
+            self.assertIsNone(slow.poll(), "status was not waiting on the node")
+        finally:
+            slow.communicate(timeout=60)
+        Daemon.delay = 0
+        self.assertFalse(self.run_cli("status")["unlocked"])
+
     def test_nothing_secret_reaches_a_listener_without_the_password(self):
         log = self.tmp + "/impostor.log"
         for mode in ("accept", "reject", "open"):
@@ -861,7 +921,9 @@ class Wallet(unittest.TestCase):
     def test_not_installed(self):
         env = dict(self.env, OMANERO_WALLET_RPC="/nonexistent/monero-wallet-rpc")
         self.assertFalse(self.run_cli("status", env=env)["installed"])
-        self.assertIn("not installed yet", self.run_cli("create", data={"password": "pw"}, env=env)["error"])
+        error = self.run_cli("create", data={"password": "pw"}, env=env)["error"]
+        self.assertIn("not installed", error)
+        self.assertIn("install.sh", error)
 
 
 if __name__ == "__main__":

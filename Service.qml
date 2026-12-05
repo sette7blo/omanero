@@ -3,10 +3,10 @@ import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
 
-// Background service. On load it runs install.sh, which finishes anything
-// omarchy plugin add does not: wallet tools, the command, monero: links, and
-// the X extension. It also polls the wallet and runs one command at a time
-// for the panel. Secrets go to the command on stdin as a single JSON line
+// Background service. On load it runs install.sh --if-needed, which links the
+// command and the launcher and registers monero: links. It never installs
+// packages and never touches browser profiles. It also polls the wallet and
+// runs one command at a time for the panel. Secrets go to the command on stdin as a single JSON line
 // and are dropped as soon as they are written.
 Item {
   id: root
@@ -35,6 +35,9 @@ Item {
   property int madeIndex: 0
   property var plugins: []
   property bool pluginsLoaded: false
+  // "on" or "off" once read; the browser extension is off until turned on.
+  property string browserState: ""
+  property var browserNotes: []
 
   readonly property string requestId: status.request ? status.request.id : ""
 
@@ -114,6 +117,8 @@ Item {
   }
   function newAddress(label) { enqueue("address", ["address", "new", "--", String(label || "")], null) }
   function loadPlugins() { enqueue("plugins", ["plugins"], null) }
+  function loadBrowser() { enqueue("browser", ["browser", "status"], null) }
+  function setBrowser(on) { enqueue("browserSet", ["browser", on ? "on" : "off"], null) }
   function dismissRequest() { enqueue("dismiss", ["dismiss"], null) }
   function saveConfig(changes) { enqueue("config", ["config", "apply"], { set: changes }) }
 
@@ -165,6 +170,10 @@ Item {
       root.status = Object.assign({}, root.status, { subaddresses: Model.parseSubaddresses(res.subaddresses) })
     } else if (kind === "qr") {
       root.qr = Model.parseQr(res)
+    } else if (kind === "browser" || kind === "browserSet") {
+      root.browserState = res.browser === "on" ? "on" : "off"
+      root.browserNotes = kind === "browserSet" && Array.isArray(res.notes)
+        ? res.notes.map(function(line) { return String(line) }) : []
     } else if (kind === "plugins") {
       root.plugins = Model.parsePlugins(res)
       root.pluginsLoaded = true
@@ -258,8 +267,8 @@ Item {
 
   // --- Lifecycle -----------------------------------------------------------
   // install.sh --if-needed exits at once when this machine is already set up.
-  // A missing package opens a terminal for the password, then the installer
-  // finishes there. The status timer picks up the new tools.
+  // Missing packages are only reported; the panel shows how to install them,
+  // and the status timer picks up the new tools.
   Process {
     id: installProc
     running: false

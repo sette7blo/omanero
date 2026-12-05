@@ -22,18 +22,29 @@ Omarchy **Quattro** (v4.5+) with the plugin runtime.
 omarchy plugin add https://github.com/sette7blo/omanero.git --enable
 ```
 
-**Setup needs your sudo password once.** The wallet runs on `monero-wallet-rpc`
-from the Arch `monero` package, which a stock Omarchy install does not have.
-The first time the plugin loads, a terminal opens and installs it, along with
-`python3`, `qrencode` and `wl-clipboard` if any of them are missing, through
-`omarchy pkg add` (or `sudo pacman -S`), and asks for your password. Until that
-is done the wallet cannot be used. You can also install them yourself first:
-`sudo pacman -S --needed monero python qrencode wl-clipboard`.
+**Install the packages first.** The wallet runs on `monero-wallet-rpc` from the
+Arch `monero` package, which a stock Omarchy install does not have, and also
+uses `python3`, `qrencode` and `wl-clipboard`. The plugin never installs
+packages by itself. Install them before or after adding the plugin, either
+yourself:
 
-The installer also links the `omanero` command and a launcher, makes omanero
-the handler for `monero:` links unless another wallet already is, and adds the
-browser extension for X and GitHub to the browser flags Omarchy already uses. Restart the browser
-once and the Tip controls appear.
+```sh
+sudo pacman -S --needed monero python qrencode wl-clipboard
+```
+
+or by running the installer in a terminal, which lists what is missing and
+asks before it installs anything:
+
+```sh
+~/.config/omarchy/plugins/io.github.sette7blo.omanero/install.sh
+```
+
+Until they are there, the panel says so and shows that command.
+
+The installer links the `omanero` command and a launcher, and makes omanero
+the handler for `monero:` links unless another wallet already is. It does not
+touch your browsers: the extension for X and GitHub stays off until you turn
+it on (see [Tipping on X and GitHub](#tipping-on-x-and-github)).
 
 It never creates or touches a wallet.
 
@@ -57,7 +68,7 @@ with a back arrow.
 |---|---|
 | New wallet | Pick a password. The 25-word seed and the restore height are shown once: write both down. Locking the wallet takes them off the screen; `omanero seed` shows the seed again after unlocking. |
 | Restore from seed | Enter the 25 words, a restore height (a block number, or a date like `2024-03-15`) and a new password. The wallet then scans from that height, which can take a while for an old wallet. |
-| Unlock | Type the password. The wallet locks itself again after 30 idle minutes (changeable, 0 turns it off). |
+| Unlock | Type the password. The wallet locks itself again after 30 idle minutes (changeable, 0 turns it off). A restore still scanning waits while its own height keeps rising, at most 12 hours more. |
 | Send | Enter an address and an amount. Under each, the panel says as you type what kind of address it is, or why it will not do, and when the amount is more than you can spend. Press Review payment, read the address, amount, fee and total, then Send. Nothing leaves the wallet before that last press. **Everything** sends all that is spendable, with the fee taken out of it; money still waiting for confirmations stays behind. A wallet with many small payments may need more than one transaction for it; the review says how many. |
 | Receive | Shows the QR code and your address, with Copy address. An optional amount goes into the QR code and into **Copy link** (a `monero:` link), so a wallet that scans or opens it fills that amount in. **New address** makes a subaddress, with a label if you want one. |
 | History | Payments in and out, grouped by day, and which subaddress a payment went to. |
@@ -164,12 +175,14 @@ keys. On X it makes no network requests. On GitHub it makes two, described
 below. It stores the X handles it has seen with an address, and for a day,
 what each GitHub repo it looked up publishes.
 
-The installer adds the extension to the browser flags files Omarchy already
-uses, including Chromium, Brave, Chrome, and Edge, and writes the link that
-lets it reach the wallet tool. Restart the browser once after installing.
-Other entries in the `--load-extension` list are kept as they are, and a link
-file of the same name that belongs to something else is left alone. The
-uninstaller removes only the entries and link files of this plugin folder.
+It is off until you turn it on, under **Browser extension** in Settings or
+with `omanero browser on`. Turning it on adds the extension to the browser
+flags files Omarchy already uses, including Chromium, Brave, Chrome, and Edge,
+and writes the link that lets it reach the wallet tool; restart the browser
+once afterwards. Other entries in the `--load-extension` list are kept as they
+are, and a link file of the same name that belongs to something else is left
+alone. Turning it off (`omanero browser off`), or the uninstaller, removes
+only the entries and link files of this plugin folder.
 
 It works in your main browser profile, including Omarchy's web apps. A browser
 started on a profile of its own, such as a web app popover with a separate
@@ -367,6 +380,7 @@ omanero qr --amount 0.05       # the same, asking for an amount
 omanero address                # the main address and the subaddresses
 omanero address new "X tips"   # a new subaddress; the label is optional
 omanero plugins                # installed plugins and apps whose author can be tipped
+omanero browser on|off         # the browser extension for X and GitHub (off by default)
 omanero seed                   # show the seed of the unlocked wallet
 omanero config                 # show settings
 omanero config set node node.sethforprivacy.com:443
