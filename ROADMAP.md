@@ -11,6 +11,9 @@ day: restore heights from built-in block times instead of the node. v0.8.0 relea
 Send, Receive, History and Tip authors and checks while typing. v0.7.0 (2026-11-30) added
 send everything and an amount on the Receive QR code; v0.6.0 the same day subaddresses. Listed on the Omarchy
 marketplace since 2026-11-19; later versions go through a verify request there.
+The update to v0.9.2 (verify request omacom/omarchy-plugin-marketplace#15396) passed
+the code review on 2026-12-05. It waits for the listing to switch to manual setup,
+because the Monero package is installed separately; that override is marketplace PR #17086.
 Checked on stagenet against a real `monero-wallet-rpc` 0.18.5.4 on 2026-11-15: create,
 sync, lock, unlock, wrong password, restore by date, address checks, review with no funds,
 history, link request, seed. A real send and the Authors tab were confirmed by hand by
